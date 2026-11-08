@@ -47,6 +47,7 @@ export function ProfileScreen({
   const [installedAppVersion, setInstalledAppVersion] = useState<string | null>(null);
   const [isCheckingAppVersion, setIsCheckingAppVersion] = useState(true);
   const selectedGender = genderOptions.find((option) => option.value === baby.gender) ?? genderOptions[0];
+  const canEditProfile = baby.ownerId === user.id;
 
   useEffect(() => {
     let isMounted = true;
@@ -111,7 +112,7 @@ export function ProfileScreen({
   }
 
   async function handleGenderChange(nextGender: BabyGender) {
-    if (nextGender === baby.gender) {
+    if (!canEditProfile || nextGender === baby.gender) {
       return;
     }
 
@@ -152,13 +153,19 @@ export function ProfileScreen({
             <p className="eyebrow">아기 프로필</p>
             <div className="profile-name-row">
               <h2 className="profile-baby-name">{baby.name}</h2>
-              <button
-                className="profile-edit-button"
-                type="button"
-                onClick={() => setIsProfileEditOpen((current) => !current)}
-              >
-                {isProfileEditOpen ? "수정 닫기" : "프로필 수정"}
-              </button>
+              {canEditProfile ? (
+                <button
+                  className="profile-edit-button"
+                  type="button"
+                  onClick={() => setIsProfileEditOpen((current) => !current)}
+                >
+                  {isProfileEditOpen ? "수정 닫기" : "프로필 수정"}
+                </button>
+              ) : (
+                <button className="profile-edit-button" type="button" onClick={() => setIsPickerOpen(true)}>
+                  아이 변경
+                </button>
+              )}
             </div>
             <p className="profile-baby-meta">
               {formatAge(baby.birthDate)}
@@ -179,7 +186,7 @@ export function ProfileScreen({
             <strong>{baby.inviteCode}</strong>
           </div>
         </div>
-        {isProfileEditOpen ? (
+        {canEditProfile && isProfileEditOpen ? (
           <div className="profile-inline-editor">
             <div>
               <span>성별 수정</span>
