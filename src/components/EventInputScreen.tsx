@@ -122,6 +122,7 @@ export function EventInputScreen({
   onSubmit,
   onUpdateEvent,
 }: EventInputScreenProps) {
+  const [draftEvents] = useState(events);
   const initialOccurredAt = editingEvent ? toInputDateTime(editingEvent.occurredAt) : toLocalDateTimeInputValue();
   const initialEndedAt = editingEvent?.endedAt ? toInputDateTime(editingEvent.endedAt) : "";
   const [eventType, setEventType] = useState<EventType>(normalizeEventType(editingEvent?.eventType ?? initialEventType));
@@ -200,8 +201,10 @@ export function EventInputScreen({
     () => events.find((event) => event.eventType === "sleep" && !event.endedAt) ?? null,
     [events],
   );
-  const activeOngoingSleep = initialDate ? null : ongoingSleep;
-  const recentDefaults = useMemo(() => getRecentEventDefaults(events), [events]);
+  const activeOngoingSleep = initialDate
+    ? null
+    : draftEvents.find((event) => event.eventType === "sleep" && !event.endedAt) ?? null;
+  const recentDefaults = useMemo(() => getRecentEventDefaults(draftEvents), [draftEvents]);
   const latestSleepEventId = useMemo(
     () => events.find((event) => event.eventType === "sleep")?.id ?? null,
     [events],
@@ -278,7 +281,7 @@ export function EventInputScreen({
       setTemperatureC("");
       setTemperatureLocation(recentDefaults.temperatureLocation);
       setMealName("");
-      setMealStage(getRememberedMealStage(baby.id, events));
+      setMealStage(getRememberedMealStage(baby.id, draftEvents));
       setSelectedToppings([]);
       setShowAllToppings(false);
       setIsToppingCatalogExpanded(true);
@@ -315,7 +318,7 @@ export function EventInputScreen({
     setTemperatureC(editingEvent.temperatureC ?? "");
     setTemperatureLocation(editingEvent.temperatureLocation ?? "forehead");
     setMealName(editingEvent.mealToppings?.length && editingEvent.mealName === getMealCombination(editingEvent.mealToppings) ? "" : editingEvent.mealName ?? "");
-    setMealStage(editingEvent.mealStage ?? getRememberedMealStage(baby.id, events));
+    setMealStage(editingEvent.mealStage ?? getRememberedMealStage(baby.id, draftEvents));
     setSelectedToppings(editingEvent.mealToppings ?? []);
     setShowAllToppings(false);
     setIsToppingCatalogExpanded(!(editingEvent.mealToppings?.length));
@@ -325,7 +328,7 @@ export function EventInputScreen({
     setMealAmountG(editingEvent.mealAmountG ?? "");
     setMealReaction(editingEvent.mealReaction ?? "good");
     setMemoText(editingEvent.note ?? "");
-  }, [baby.id, activeOngoingSleep, editingEvent, initialDate, initialEventType, initialFeedingMethod, recentDefaults]);
+  }, [baby.id, activeOngoingSleep, draftEvents, editingEvent, initialDate, initialEventType, initialFeedingMethod, recentDefaults]);
 
   function showSavedToast(message: string) {
     setToastMessage(message);
@@ -537,6 +540,11 @@ export function EventInputScreen({
       }
 
       await submitQuick(input, endedAt ? "수면 수정 저장" : "수면 종료 저장");
+      return;
+    }
+
+    if (!initialDate && activeOngoingSleep?.id !== ongoingSleep?.id) {
+      showSavedToast("수면 상태가 바뀌었어요. 기록 화면을 다시 열어 확인해 주세요.");
       return;
     }
 

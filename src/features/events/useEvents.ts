@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { getSupabaseClient } from "../../lib/supabase/client";
 import {
   createLocalBaby,
@@ -100,6 +100,11 @@ function sortDescending(events: BabyEvent[]) {
     (left, right) =>
       new Date(right.occurredAt).getTime() - new Date(left.occurredAt).getTime(),
   );
+}
+
+function mergeEvents(current: BabyEvent[], changed: BabyEvent[]) {
+  const changedIds = new Set(changed.map((event) => event.id));
+  return sortDescending([...changed, ...current.filter((event) => !changedIds.has(event.id))]);
 }
 
 function getSleepDurationMinutes(event: BabyEvent, now = new Date()): number {
@@ -298,6 +303,11 @@ export function useEvents() {
   const loadForUserPromiseRef = useRef<Promise<void> | null>(null);
   const loadForUserKeyRef = useRef<string | null>(null);
   const loadedVisibleUserIdRef = useRef<string | null>(null);
+  const eventRevision = useRef(0);
+  const commitEvents = useCallback((update: SetStateAction<BabyEvent[]>) => {
+    eventRevision.current += 1;
+    setEvents(update);
+  }, []);
 
   const selectedBabyStorageKey = useCallback(
     (userId: string) => `infant-time-selected-baby-${userId}`,
@@ -404,9 +414,9 @@ export function useEvents() {
       }
 
       setBaby(nextBaby);
-      setEvents(normalizedEvents);
+      commitEvents(normalizedEvents);
     },
-    [client, normalizeOvernightSleep],
+    [client, commitEvents, normalizeOvernightSleep],
   );
 
   const loadForUser = useCallback(
@@ -442,11 +452,11 @@ export function useEvents() {
             setBabies(nextBabies);
             if (nextBaby) {
               setBaby(nextBaby);
-              setEvents([]);
+              commitEvents([]);
               await loadEventsForBaby(nextUser, nextBaby);
             } else {
               setBaby(null);
-              setEvents([]);
+              commitEvents([]);
             }
             if (!options?.silent) {
               loadedVisibleUserIdRef.current = nextUser.id;
@@ -461,11 +471,11 @@ export function useEvents() {
           setBabies(nextBabies);
           if (nextBaby) {
             setBaby(nextBaby);
-            setEvents([]);
+            commitEvents([]);
             await loadEventsForBaby(nextUser, nextBaby);
           } else {
             setBaby(null);
-            setEvents([]);
+            commitEvents([]);
           }
           if (!options?.silent) {
             loadedVisibleUserIdRef.current = nextUser.id;
@@ -491,7 +501,7 @@ export function useEvents() {
         }
       }
     },
-    [client, loadEventsForBaby, selectedBabyStorageKey],
+    [client, commitEvents, loadEventsForBaby, selectedBabyStorageKey],
   );
 
   useEffect(() => {
@@ -526,7 +536,7 @@ export function useEvents() {
         setUser(null);
         setBabies([]);
         setBaby(null);
-        setEvents([]);
+        commitEvents([]);
         setIsLoading(false);
         return;
       }
@@ -540,7 +550,76 @@ export function useEvents() {
       mounted = false;
       listener.subscription.unsubscribe();
     };
-  }, [client, loadForUser]);
+  }, [client, commitEvents, loadForUser]);
+
+  const syncedBabyId = baby?.id;
+  const syncedUserId = user?.isLocal ? null : user?.id;
+  useEffect(() => {
+    if (!client || !syncedBabyId || !syncedUserId) return;
+
+    const remote = client;
+    const babyId = syncedBabyId;
+    const selectionKey = selectedBabyStorageKey(syncedUserId);
+    let active = true;
+    let pending = false;
+    let refreshing = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    function scheduleRefresh() {
+      if (!active) return;
+      pending = true;
+      if (!refreshing && timer === undefined) {
+        timer = setTimeout(() => void refresh(), 150);
+      }
+    }
+
+    async function refresh() {
+      timer = undefined;
+      if (!active) return;
+      pending = false;
+      refreshing = true;
+      const revision = eventRevision.current;
+      try {
+        const fresh = await listSupabaseEvents(remote, babyId);
+        const selectedId = window.localStorage.getItem(selectionKey);
+        if (active && (!selectedId || selectedId === babyId)) {
+          if (revision === eventRevision.current) {
+            commitEvents(fresh);
+          } else {
+            pending = true;
+          }
+        }
+      } catch (error) {
+        console.warn("공유 기록을 새로고침하지 못했습니다.", error);
+      } finally {
+        refreshing = false;
+        if (pending) scheduleRefresh();
+      }
+    }
+
+    const channel = remote.channel(`baby-events:${babyId}`, { config: { private: true } });
+    void remote.realtime.setAuth().then(() => {
+      if (!active) return;
+      channel.on("broadcast", { event: "events_changed" }, scheduleRefresh)
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") scheduleRefresh();
+        });
+    }).catch((error) => console.warn("공유 기록을 구독하지 못했습니다.", error));
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") scheduleRefresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", scheduleRefresh);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", scheduleRefresh);
+      void remote.removeChannel(channel);
+    };
+  }, [client, commitEvents, selectedBabyStorageKey, syncedBabyId, syncedUserId]);
 
   const [summaryNow, setSummaryNow] = useState(() => new Date());
   useEffect(() => {
@@ -655,7 +734,7 @@ export function useEvents() {
     setUser(null);
     setBabies([]);
     setBaby(null);
-    setEvents([]);
+    commitEvents([]);
     loadedVisibleUserIdRef.current = null;
   }
 
@@ -681,7 +760,7 @@ export function useEvents() {
 
       setBabies([]);
       setBaby(null);
-      setEvents([]);
+      commitEvents([]);
 
     } catch (error) {
       setErrorMessage(
@@ -707,7 +786,7 @@ export function useEvents() {
 
       setBabies((current) => [...current, created]);
       setBaby(created);
-      setEvents([]);
+      commitEvents([]);
       if (client && !user.isLocal) {
         window.localStorage.setItem(selectedBabyStorageKey(user.id), created.id);
       }
@@ -807,7 +886,7 @@ export function useEvents() {
         ),
       );
 
-      setEvents((current) => sortDescending([...created, ...current]));
+      commitEvents((current) => mergeEvents(current, created));
       return created;
     } catch (error) {
       const message = error instanceof Error ? error.message : "기록을 저장하지 못했습니다.";
@@ -841,9 +920,7 @@ export function useEvents() {
           ),
         );
 
-        setEvents((current) =>
-          sortDescending([...created, ...current.map((event) => (event.id === updated.id ? updated : event))]),
-        );
+        commitEvents((current) => mergeEvents(current, [updated, ...created]));
         return [updated, ...created];
       }
 
@@ -852,7 +929,7 @@ export function useEvents() {
           ? await updateSupabaseEvent(client, input)
           : await updateLocalEvent(input);
 
-      setEvents((current) =>
+      commitEvents((current) =>
         sortDescending(current.map((event) => (event.id === updated.id ? updated : event))),
       );
       return [updated];
@@ -877,7 +954,7 @@ export function useEvents() {
         await deleteLocalEvent(eventId);
       }
 
-      setEvents((current) => current.filter((event) => event.id !== eventId));
+      commitEvents((current) => current.filter((event) => event.id !== eventId));
     } catch (error) {
       const message = error instanceof Error ? error.message : "기록을 삭제하지 못했습니다.";
       setErrorMessage(message);
