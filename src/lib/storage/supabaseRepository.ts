@@ -454,11 +454,7 @@ export async function createSupabaseGrowthRecord(
     .from("growth_records")
     .insert({
       baby_id: input.babyId,
-      measured_at: new Date(input.measuredAt).toISOString(),
-      weight_kg: input.weightKg ?? null,
-      height_cm: input.heightCm ?? null,
-      head_cm: input.headCm ?? null,
-      note: input.note || null,
+      ...growthMeasurementValues(input),
     })
     .select(growthRecordSelectColumns)
     .single<GrowthRecordRow>();
@@ -468,6 +464,45 @@ export async function createSupabaseGrowthRecord(
   }
 
   return mapGrowthRecord(data);
+}
+
+function growthMeasurementValues(input: CreateGrowthRecordInput) {
+  return {
+    measured_at: new Date(input.measuredAt).toISOString(),
+    weight_kg: input.weightKg ?? null,
+    height_cm: input.heightCm ?? null,
+    head_cm: input.headCm ?? null,
+    note: input.note || null,
+  };
+}
+
+export async function updateSupabaseGrowthRecord(
+  client: SupabaseClient,
+  id: string,
+  input: CreateGrowthRecordInput,
+): Promise<GrowthRecord> {
+  const { data, error } = await client
+    .from("growth_records")
+    .update(growthMeasurementValues(input))
+    .eq("id", id)
+    .eq("baby_id", input.babyId)
+    .select(growthRecordSelectColumns)
+    .single<GrowthRecordRow>();
+
+  if (error) throw error;
+  return mapGrowthRecord(data);
+}
+
+export async function deleteSupabaseGrowthRecord(client: SupabaseClient, babyId: string, id: string) {
+  const { error } = await client
+    .from("growth_records")
+    .delete()
+    .eq("id", id)
+    .eq("baby_id", babyId)
+    .select("id")
+    .single();
+
+  if (error) throw error;
 }
 
 export async function deleteSupabaseAccount(client: SupabaseClient): Promise<void> {

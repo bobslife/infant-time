@@ -2205,6 +2205,46 @@ button {
 
 .growth-entry-form {
   margin-top: 18px;
+  scroll-margin-top: 16px;
+}
+
+.growth-record-list {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.growth-record-list li {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--color-surface-soft);
+  overflow-wrap: anywhere;
+}
+
+.growth-record-list time {
+  font-weight: 700;
+}
+
+.growth-record-list p {
+  margin: 0;
+}
+
+.growth-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.growth-record-actions button {
+  flex: 1 1 0;
+}
+
+.growth-record-list .growth-record-actions button {
+  min-height: 44px;
 }
 
 .auth-switch {
