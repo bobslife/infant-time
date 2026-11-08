@@ -10,6 +10,7 @@ import {
   YAxis,
 } from "recharts";
 import { AdBanner } from "./ads/AdBanner";
+import { listLocalGrowthRecords, writeLocalGrowthRecords } from "../lib/storage/localRepository";
 import { getSupabaseClient } from "../lib/supabase/client";
 import {
   createSupabaseGrowthRecord,
@@ -23,25 +24,6 @@ import { AppUser, BabyProfile, CreateGrowthRecordInput, GrowthRecord } from "../
 interface GrowthScreenProps {
   baby: BabyProfile;
   user: AppUser;
-}
-
-function storageKey(babyId: string) {
-  return `infant-time-growth-${babyId}`;
-}
-
-function readGrowthRecords(babyId: string): GrowthRecord[] {
-  const saved = window.localStorage.getItem(storageKey(babyId));
-  if (!saved) {
-    return [];
-  }
-
-  return (JSON.parse(saved) as GrowthRecord[]).sort(
-    (left, right) => new Date(left.measuredAt).getTime() - new Date(right.measuredAt).getTime(),
-  );
-}
-
-function writeGrowthRecords(babyId: string, records: GrowthRecord[]) {
-  window.localStorage.setItem(storageKey(babyId), JSON.stringify(records));
 }
 
 function todayDate() {
@@ -82,7 +64,7 @@ export function GrowthScreen({ baby, user }: GrowthScreenProps) {
         const nextRecords =
           client && !user.isLocal
             ? await listSupabaseGrowthRecords(client, baby.id)
-            : readGrowthRecords(baby.id);
+            : listLocalGrowthRecords(baby.id);
 
         if (!isCancelled) {
           setRecords(sortGrowthRecords(nextRecords));
@@ -186,7 +168,7 @@ export function GrowthScreen({ baby, user }: GrowthScreenProps) {
       const nextRecords = sortGrowthRecords([...records.filter((record) => record.id !== next.id), next]);
 
       if (!client || user.isLocal) {
-        writeGrowthRecords(baby.id, nextRecords);
+        writeLocalGrowthRecords(baby.id, nextRecords);
       }
       setRecords(nextRecords);
       clearForm();
@@ -207,7 +189,7 @@ export function GrowthScreen({ baby, user }: GrowthScreenProps) {
       if (client && !user.isLocal) {
         await deleteSupabaseGrowthRecord(client, baby.id, record.id);
       } else {
-        writeGrowthRecords(baby.id, nextRecords);
+        writeLocalGrowthRecords(baby.id, nextRecords);
       }
       setRecords(nextRecords);
       if (editingRecord?.id === record.id) clearForm();
@@ -334,9 +316,9 @@ export function GrowthScreen({ baby, user }: GrowthScreenProps) {
               <li key={record.id}>
                 <time dateTime={record.measuredAt.slice(0, 10)}>{record.measuredAt.slice(0, 10)}</time>
                 <p>{[
-                  record.weightKg !== null ? `몸무게 ${record.weightKg}kg` : null,
-                  record.heightCm !== null ? `키 ${record.heightCm}cm` : null,
-                  record.headCm !== null ? `머리둘레 ${record.headCm}cm` : null,
+                  record.weightKg != null ? `몸무게 ${record.weightKg}kg` : null,
+                  record.heightCm != null ? `키 ${record.heightCm}cm` : null,
+                  record.headCm != null ? `머리둘레 ${record.headCm}cm` : null,
                 ].filter(Boolean).join(" · ") || "측정값 없음"}</p>
                 {record.note ? <small>{record.note}</small> : null}
                 {deleteRecordId === record.id ? (

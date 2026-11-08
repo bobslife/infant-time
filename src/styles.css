@@ -2247,6 +2247,21 @@ button {
   min-height: 44px;
 }
 
+.record-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.record-export-panel .empty-copy {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.record-export-actions button {
+  flex: 1 1 0;
+}
+
 .auth-switch {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

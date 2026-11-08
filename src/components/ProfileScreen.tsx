@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { RecordExport } from "./RecordExport";
 import { AdBanner } from "./ads/AdBanner";
 import { AppUser, BabyGender, BabyProfile, CreateBabyInput, JoinBabyInput, UpdateBabyInput } from "../types";
 import { formatAge, formatDateTime } from "../lib/time";
@@ -253,6 +254,7 @@ export function ProfileScreen({
           회원 탈퇴
         </button>
       </section>
+      <RecordExport baby={baby} user={user} key={`${user.id}:${baby.id}`} />
       <section className="panel profile-app-info-panel" aria-label="앱 정보">
         <div className="section-heading compact-heading">
           <div>

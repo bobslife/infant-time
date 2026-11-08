@@ -4,6 +4,7 @@ import {
   BabyProfile,
   CreateBabyInput,
   CreateEventInput,
+  GrowthRecord,
   JoinBabyInput,
   UpdateBabyInput,
   UpdateEventInput,
@@ -147,6 +148,15 @@ export async function joinLocalBaby(input: JoinBabyInput): Promise<BabyProfile> 
 
 export async function listLocalEvents(babyId: string): Promise<BabyEvent[]> {
   return readEvents().filter((event) => event.babyId === babyId);
+}
+
+export function listLocalGrowthRecords(babyId: string): GrowthRecord[] {
+  const saved = window.localStorage.getItem(`infant-time-growth-${babyId}`);
+  return saved ? JSON.parse(saved) as GrowthRecord[] : [];
+}
+
+export function writeLocalGrowthRecords(babyId: string, records: GrowthRecord[]) {
+  window.localStorage.setItem(`infant-time-growth-${babyId}`, JSON.stringify(records));
 }
 
 export async function createLocalEvent(input: CreateEventInput): Promise<BabyEvent> {

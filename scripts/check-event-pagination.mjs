@@ -4,14 +4,14 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
 try {
-  const { listSupabaseEvents } = await server.ssrLoadModule('/src/lib/storage/supabaseRepository.ts');
+  const { listSupabaseEvents, listSupabaseGrowthRecords } = await server.ssrLoadModule('/src/lib/storage/supabaseRepository.ts');
   const rows = Array.from({ length: 1235 }, (_, index) => ({
     id: `00000000-0000-4000-8000-${String(1235 - index).padStart(12, '0')}`,
     occurred_at: index < 800 ? '2026-11-08T09:00:00+00:00' : '2026-11-07T10:00:00+00:00',
     event_type: 'feed',
   }));
 
-  function makeClient(allRows, { cap = 1000, legacy = false } = {}) {
+  function makeClient(allRows, { cap = 1000, legacy = false, dateColumn = 'occurred_at', moveFirstRow = false } = {}) {
     let requests = 0;
     const client = createClient('https://pagination.example.invalid', 'test-key', {
       auth: { persistSession: false },
@@ -19,7 +19,7 @@ try {
         fetch: async (requestUrl, init) => {
           requests += 1;
           const { searchParams } = new URL(requestUrl);
-          assert.equal(searchParams.get('order'), 'occurred_at.desc,id.desc');
+          assert.equal(searchParams.get('order'), `${dateColumn}.desc,id.desc`);
           assert.equal(searchParams.get('baby_id'), 'eq.test-baby');
 
           if (legacy && searchParams.get('select').split(',').includes('feeding_method')) {
@@ -29,12 +29,16 @@ try {
           const cursor = searchParams.get('or');
           let remaining = allRows;
           if (cursor) {
-            const match = cursor.match(/^\(occurred_at\.lt\.([^,]+),and\(occurred_at\.eq\.([^,]+),id\.lt\.([\da-f-]+)\)\)$/);
+            const normalizedCursor = cursor.replaceAll(dateColumn, 'record_date');
+            const match = normalizedCursor.match(/^\(record_date\.lt\.([^,]+),and\(record_date\.eq\.([^,]+),id\.lt\.([\da-f-]+)\)\)$/);
             assert.ok(match, cursor);
             const [, occurredAt, tieTime, id] = match;
             assert.equal(occurredAt, tieTime);
-            remaining = allRows.filter((row) =>
-              row.occurred_at < occurredAt || (row.occurred_at === occurredAt && row.id < id),
+            const candidates = moveFirstRow
+              ? [...allRows.slice(1), { ...allRows[0], [dateColumn]: '2026-11-06T10:00:00+00:00' }]
+              : allRows;
+            remaining = candidates.filter((row) =>
+              row[dateColumn] < occurredAt || (row[dateColumn] === occurredAt && row.id < id),
             );
           }
 
@@ -52,13 +56,18 @@ try {
   assert.equal((await listSupabaseEvents(small.client, 'test-baby')).length, 8);
   assert.equal(small.requestCount(), 1);
 
-  for (const options of [{}, { cap: 173 }, { cap: 173, legacy: true }]) {
+  for (const options of [{}, { cap: 173 }, { cap: 173, legacy: true }, { moveFirstRow: true }]) {
     const { client } = makeClient(rows, options);
     const records = await listSupabaseEvents(client, 'test-baby');
     assert.deepEqual(records.map((row) => row.id), rows.map((row) => row.id));
     assert.equal(records.at(-1).feedingMethod, 'bottle');
   }
-  console.log('PASS: 1,235 ordered records, repeated timestamps, lower API cap, legacy columns, small single-page request');
+  const growthRows = rows.map(({ id, occurred_at }) => ({ id, measured_at: occurred_at, weight_kg: 8.2 }));
+  const growth = makeClient(growthRows, { cap: 173, dateColumn: 'measured_at' });
+  const growthRecords = await listSupabaseGrowthRecords(growth.client, 'test-baby');
+  assert.deepEqual(growthRecords.map((row) => row.id), growthRows.map((row) => row.id).reverse());
+
+  console.log('PASS: 1,235 ordered event and growth records, repeated timestamps, lower API cap, legacy columns, small single-page request');
 } finally {
   await server.close();
 }
