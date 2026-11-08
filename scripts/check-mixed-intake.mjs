@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
 try {
   const { AnalysisCards, SummaryCards } = await server.ssrLoadModule('/src/components/SummaryCards.tsx');
-  const { buildDailySummary } = await server.ssrLoadModule('/src/features/events/useEvents.ts');
+  const { buildDailySummary, buildSummary } = await server.ssrLoadModule('/src/features/events/useEvents.ts');
   const noop = () => {};
   const date = '2026-09-18';
   let id = 0;
@@ -41,14 +41,13 @@ try {
   const home = (events) => renderToStaticMarkup(React.createElement(SummaryCards, {
     baby: { name: '테스트', gender: 'boy', birthDate: '2026-01-01' }, events,
     feedIntervalMinutes: 180,
-    summary: { lastFeedAt: events.find(e => e.eventType === 'feed')?.occurredAt ?? null,
-      lastMealAt: events.find(e => e.eventType === 'meal')?.occurredAt ?? null,
-      todayFeedCount: 1, todayMealCount: 1, todayMealTotalG: 60, todaySleepMinutes: 0 },
+    summary: buildSummary(events, new Date(`${date}T12:00:00`)),
     onFeedIntervalChange: noop, onQuickAdd: noop, onWakeSleep: noop, onEndPlay: noop,
   }));
   const mixedHome = home([bottle, meal]);
   for (const label of ['마지막 수유', '마지막 이유식', '오늘 수유', '오늘 이유식', '다음 수유 예측']) assert.ok(mixedHome.includes(label), label);
   assert.ok(!home([meal]).includes('다음 수유 예측'));
+  assert.ok(!home([]).includes('마지막 수유'));
   assert.ok(!home([bottle]).includes('오늘 이유식'));
   assert.ok(mixedHome.indexOf('마지막 이유식') < mixedHome.indexOf('마지막 수유'));
   assert.equal((mixedHome.match(/오늘 이유식/g) ?? []).length, 1);

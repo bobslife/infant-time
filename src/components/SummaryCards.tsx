@@ -268,13 +268,12 @@ export function SummaryCards({
   const ongoingPlay = events.find((event) => event.eventType === "play" && !event.endedAt) ?? null;
   const orderedQuickActions = sortQuickActionsByUsage(events);
   const hasMeals = events.some((event) => event.eventType === "meal");
-  const hasFeeds = events.some((event) => event.eventType === "feed");
   const intakeTypes = previewEmptyIntake
     ? ["meal", "feed"]
-    : [summary.todayMealCount > 0 ? "meal" : null, summary.todayFeedCount > 0 ? "feed" : null].filter(Boolean);
+    : [summary.todayMealCount > 0 ? "meal" : null, summary.lastFeedAt ? "feed" : null].filter(Boolean);
   const feedProgress = getFeedProgress(summary.lastFeedAt, feedIntervalMinutes, now);
   const feedStatus = getFeedStatus(summary.lastFeedAt, feedIntervalMinutes, now);
-  const warning = !previewEmptyIntake && summary.todayFeedCount > 0 && hasFeeds && feedStatus === "overdue";
+  const warning = !previewEmptyIntake && feedStatus === "overdue";
   const lastFeedTitle = formatElapsedTitle(summary.lastFeedAt, now);
   const lastMealTitle = formatMealElapsedTitle(summary.lastMealAt, now);
   const mealTimerStatus = hasMeals ? getMealTimerStatus(getElapsedMinutes(summary.lastMealAt, now)) : null;
@@ -378,8 +377,8 @@ export function SummaryCards({
         {previewEmptyIntake ? <p className="intake-preview-notice">기록 없음 미리보기 · 저장된 기록은 그대로 유지돼요</p> : null}
         {intakeTypes.map((intakeType) => {
           const isMeal = intakeType === "meal";
-          const hasTodayRecords = !previewEmptyIntake && (isMeal ? summary.todayMealCount > 0 : summary.todayFeedCount > 0);
-          if (!hasTodayRecords) {
+          const hasTodayRecords = isMeal ? summary.todayMealCount > 0 : summary.todayFeedCount > 0;
+          if (previewEmptyIntake) {
             return (
               <div key={intakeType} className={`status-card intake-empty-card ${isMeal ? "meal" : ""}`}>
                 <img src={isMeal ? "/icons/babyfood.svg" : "/icons/feeding.svg"} alt="" />
@@ -409,7 +408,7 @@ export function SummaryCards({
                 </small>
               </div>
 
-                <div className="status-card-section intake-today-total">
+                {hasTodayRecords ? <div className="status-card-section intake-today-total">
                   <div className="status-card-heading"><span>{isMeal ? "오늘 이유식" : "오늘 수유"}</span></div>
                   {isMeal ? (
                     <strong>{summary.todayMealCount > 0 ? `${summary.todayMealTotalG}g` : "기록 없음"}</strong>
@@ -422,7 +421,7 @@ export function SummaryCards({
                   <small>{isMeal
                     ? summary.todayMealCount > 0 ? `${summary.todayMealCount}회` : "오늘 기록을 남겨주세요"
                     : summary.todayFeedCount > 0 ? `총 ${summary.todayFeedCount}회` : "오늘 기록을 남겨주세요"}</small>
-                </div>
+                </div> : null}
               </div>
 
               {!isMeal ? (

@@ -88,8 +88,10 @@ try {
   assert.ok(preview.includes('오늘 분유·모유 수유 기록이 없어요'));
   assert.ok(!preview.includes('다음 수유 예측'));
   const naturalEmpty = renderToStaticMarkup(React.createElement(SummaryCards, {...props, summary:after}));
-  assert.ok(naturalEmpty.includes('오늘 이유식 기록이 없어요'));
-  assert.ok(naturalEmpty.includes('오늘 분유·모유 수유 기록이 없어요'));
+  assert.ok(!naturalEmpty.includes('오늘 이유식'));
+  assert.ok(!naturalEmpty.includes('오늘 수유'));
+  assert.ok(naturalEmpty.includes('마지막 수유'));
+  assert.ok(naturalEmpty.includes('다음 수유 예측'));
   const normal = renderToStaticMarkup(React.createElement(SummaryCards, props));
   assert.ok(normal.includes('마지막 이유식'));
   assert.ok(normal.includes('다음 수유 예측'));

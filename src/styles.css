@@ -4421,6 +4421,10 @@ button {
   align-content: start;
 }
 
+.intake-status-overview > .status-current:only-child {
+  grid-column: 1 / -1;
+}
+
 .intake-today-total {
   padding-left: 16px;
   border-left: 1px solid rgba(148, 163, 184, 0.22);
