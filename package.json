@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --test --test-concurrency=1 scripts/check-event-pagination.mjs scripts/check-meal-toppings.mjs scripts/check-mixed-intake.mjs scripts/check-ongoing-sleep.mjs scripts/check-records-csv.mjs scripts/check-rhythm-analysis.mjs",
+    "test": "node --test --test-concurrency=1 scripts/check-admob.mjs scripts/check-event-pagination.mjs scripts/check-meal-toppings.mjs scripts/check-mixed-intake.mjs scripts/check-ongoing-sleep.mjs scripts/check-records-csv.mjs scripts/check-rhythm-analysis.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "cap:sync": "CAPACITOR=1 npm run build && cap sync",
