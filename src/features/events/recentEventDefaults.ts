@@ -25,27 +25,21 @@ export interface RecentEventDefaults {
   hasMeal: boolean;
 }
 
-function newestFirst(events: BabyEvent[]) {
-  return [...events].sort(
-    (left, right) => new Date(right.occurredAt).getTime() - new Date(left.occurredAt).getTime(),
-  );
-}
-
 export function getRecentEventDefaults(events: BabyEvent[]): RecentEventDefaults {
-  const sorted = newestFirst(events);
-  const bottle = sorted.find(
+  // The input screen passes the newest-first snapshot from useEvents.
+  const bottle = events.find(
     (event) =>
       event.eventType === "feed" &&
       (event.feedingMethod ?? "bottle") === "bottle" &&
       event.amountMl !== null &&
       event.amountMl !== undefined,
   );
-  const diaper = sorted.find((event) =>
+  const diaper = events.find((event) =>
     event.eventType === "diaper" || event.eventType === "pee" || event.eventType === "poop"
   );
-  const medicine = sorted.find((event) => event.eventType === "medicine");
-  const temperature = sorted.find((event) => event.eventType === "temperature");
-  const meal = sorted.find((event) => event.eventType === "meal");
+  const medicine = events.find((event) => event.eventType === "medicine");
+  const temperature = events.find((event) => event.eventType === "temperature");
+  const meal = events.find((event) => event.eventType === "meal");
 
   const diaperType: DiaperType =
     diaper?.eventType === "pee"

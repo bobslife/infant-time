@@ -1,3 +1,4 @@
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import React from 'react';
@@ -5,8 +6,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
 try {
-  const { AnalysisCards, SummaryCards } = await server.ssrLoadModule('/src/components/SummaryCards.tsx');
-  const { buildDailySummary } = await server.ssrLoadModule('/src/features/events/useEvents.ts');
+  const { SummaryCards } = await server.ssrLoadModule('/src/components/SummaryCards.tsx');
+  const { buildDailySummary, buildSummary } = await server.ssrLoadModule('/src/features/events/useEvents.ts');
   const noop = () => {};
   const date = '2026-09-18';
   let id = 0;
@@ -16,39 +17,45 @@ try {
   const bottle = event('feed', date, { amountMl: 120 });
   const meal = event('meal', date, { mealAmountG: 60, mealName: '소고기 채소죽', mealToppings: ['rice', 'beef'] });
   const breast = event('feed', '2026-09-17', { feedingMethod: 'breast', breastLeftMinutes: 15 });
-  const analyze = (events, selectedDate = date) => renderToStaticMarkup(React.createElement(AnalysisCards, {
-    events, selectedDate, summary: buildDailySummary(events, selectedDate),
-    onDateChange: noop, onEditEvent: noop, onQuickAdd: noop, onViewEventInPattern: noop,
-  }));
-  const mixed = analyze([bottle, meal, breast]);
-  for (const label of ['수유 타임라인', '이유식 타임라인', '통합 수유 간격', '이유식 간격', '분유 총량', '수유와 이유식을 함께']) assert.ok(mixed.includes(label), label);
-  assert.match(mixed, /<span>분유<\/span><strong>120ml<\/strong>/);
-  assert.match(mixed, /<span>모유<\/span><strong>15분<\/strong>/);
-  assert.match(mixed, /<span>이유식<\/span><strong>60g<\/strong>/);
-  for (const [events, present, absent] of [
-    [[bottle], '수유 타임라인', '이유식 타임라인'],
-    [[meal], '이유식 타임라인', '수유 타임라인'],
-    [[bottle, event('meal', '2026-09-01')], '수유 타임라인', '이유식 타임라인'],
-    [[bottle, event('meal', '2026-09-19')], '수유 타임라인', '이유식 타임라인'],
-    [[event('meal')], '이유식 타임라인', '수유 타임라인'],
-  ]) {
-    const html = analyze(events);
-    assert.ok(html.includes(present), present);
-    assert.ok(!html.includes(absent), absent);
-  }
-  assert.ok(analyze([bottle, event('meal', '2026-09-17')]).includes('이유식 타임라인'));
-  assert.ok(analyze([]).includes('이날은 아직 기록이 없어요'));
-  const home = (events) => renderToStaticMarkup(React.createElement(SummaryCards, {
-    baby: { name: '테스트', gender: 'boy', birthDate: '2026-01-01' }, events,
+  const daily = buildDailySummary([bottle, meal, breast], date);
+  assert.equal(daily.feedTotalMl, 120);
+  assert.equal(daily.mealTotalG, 60);
+  assert.equal(daily.breastMinutes, 0);
+  assert.equal(buildDailySummary([breast], "2026-09-17").breastMinutes, 15);
+  assert.equal(buildDailySummary([], date).mealCount, 0);
+  const home = (events, gender = "boy") => renderToStaticMarkup(React.createElement(SummaryCards, {
+    baby: { name: '테스트', gender, birthDate: '2026-01-01' }, events,
     feedIntervalMinutes: 180,
-    summary: { lastFeedAt: events.find(e => e.eventType === 'feed')?.occurredAt ?? null,
-      lastMealAt: events.find(e => e.eventType === 'meal')?.occurredAt ?? null,
-      todayFeedCount: 1, todayMealCount: 1, todayMealTotalG: 60, todaySleepMinutes: 0 },
+    summary: buildSummary(events, new Date(`${date}T12:00:00`)),
     onFeedIntervalChange: noop, onQuickAdd: noop, onWakeSleep: noop, onEndPlay: noop,
   }));
   const mixedHome = home([bottle, meal]);
+  for (const gender of ["boy", "girl"]) {
+    const path = "/images/default-profile-" + gender + ".png";
+    assert.ok(home([bottle], gender).includes(`class="status-next" data-gender="${gender}"`));
+    assert.ok(existsSync("public" + path));
+    assert.ok(home([], gender).includes('src="' + path + '"'));
+  }
+  const { activities } = await server.ssrLoadModule("/src/features/events/activities.ts");
+  assert.equal(activities.length, 10);
+  assert.equal(new Set(activities.map(item => item.icon)).size, 10);
+  const icons = new Set(activities.map(item => item.icon + ".svg"));
+  for (const name of ["pee", "poo", "home", "pattern", "grow-up", "profile", "switch", "boy", "girl"]) {
+    icons.add(name + ".svg");
+  }
+  assert.deepEqual(readdirSync("public/icons").filter(name => name.endsWith(".svg")).sort(), [...icons].sort());
+  for (const asset of JSON.parse(readFileSync("public/manifest.json", "utf8")).icons) {
+    assert.ok(existsSync("public" + asset.src), asset.src);
+  }
+  const quickIcons = html => [...html.matchAll(/src="\/icons\/([a-z-]+)\.svg"/g)].map(match => match[1]);
+  assert.deepEqual(quickIcons(mixedHome), activities.map(item => item.icon));
+  assert.deepEqual(quickIcons(home([])), quickIcons(mixedHome));
+  assert.ok(mixedHome.indexOf("home-quick-grid") < mixedHome.indexOf("마지막 이유식"));
+  assert.ok(mixedHome.includes('aria-expanded="false" aria-controls="feeding-interval"'));
+  assert.ok(home([event("sleep")]).includes("시작 시간 수정"));
   for (const label of ['마지막 수유', '마지막 이유식', '오늘 수유', '오늘 이유식', '다음 수유 예측']) assert.ok(mixedHome.includes(label), label);
   assert.ok(!home([meal]).includes('다음 수유 예측'));
+  assert.ok(!home([]).includes('마지막 수유'));
   assert.ok(!home([bottle]).includes('오늘 이유식'));
   assert.ok(mixedHome.indexOf('마지막 이유식') < mixedHome.indexOf('마지막 수유'));
   assert.equal((mixedHome.match(/오늘 이유식/g) ?? []).length, 1);
@@ -60,6 +67,8 @@ try {
   const { EventList } = await server.ssrLoadModule('/src/components/EventList.tsx');
   const recent = (events) => renderToStaticMarkup(React.createElement(EventList, { events, onEdit: noop, onDelete: noop }));
   const heading = (html) => html.match(/class="event-date-heading">(.*?)<\/div>/s)?.[1] ?? '';
+  assert.ok(recent([bottle, meal]).includes("기록 종류 필터"));
+  assert.ok(!recent([bottle]).includes("기록 종류 필터"));
   const mixedHeading = heading(recent([bottle, meal, { ...breast, occurredAt: `${date}T11:00:00` }]));
   for (const text of ['이유식 60g', '분유 120ml', '모유 15분']) assert.ok(mixedHeading.includes(text), text);
   assert.ok(!mixedHeading.includes('수면'));
@@ -69,7 +78,7 @@ try {
   const sleepHeading = heading(recent([event('sleep', date, { endedAt: `${date}T11:00:00` })]));
   assert.ok(sleepHeading.includes('수면 1시간'));
   assert.ok(!sleepHeading.includes('분유'));
-  console.log('PASS: mixed intake, independent averages, single record, zero amount, date range, empty state, home visibility');
+  console.log('PASS: mixed intake, single record, zero amount, date range, empty state, home visibility');
 } finally {
   await server.close();
 }

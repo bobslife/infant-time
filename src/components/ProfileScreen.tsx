@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { RecordExport } from "./RecordExport";
 import { AdBanner } from "./ads/AdBanner";
 import { AppUser, BabyGender, BabyProfile, CreateBabyInput, JoinBabyInput, UpdateBabyInput } from "../types";
 import { formatAge, formatDateTime } from "../lib/time";
@@ -10,6 +11,7 @@ const genderOptions: Array<{ value: BabyGender; label: string; icon: string }> =
 ];
 
 interface ProfileScreenProps {
+  suspendAds?: boolean;
   baby: BabyProfile;
   babies: BabyProfile[];
   user: AppUser;
@@ -22,6 +24,7 @@ interface ProfileScreenProps {
 }
 
 export function ProfileScreen({
+  suspendAds,
   baby,
   babies,
   user,
@@ -47,6 +50,7 @@ export function ProfileScreen({
   const [installedAppVersion, setInstalledAppVersion] = useState<string | null>(null);
   const [isCheckingAppVersion, setIsCheckingAppVersion] = useState(true);
   const selectedGender = genderOptions.find((option) => option.value === baby.gender) ?? genderOptions[0];
+  const canEditProfile = baby.ownerId === user.id;
 
   useEffect(() => {
     let isMounted = true;
@@ -111,7 +115,7 @@ export function ProfileScreen({
   }
 
   async function handleGenderChange(nextGender: BabyGender) {
-    if (nextGender === baby.gender) {
+    if (!canEditProfile || nextGender === baby.gender) {
       return;
     }
 
@@ -152,13 +156,19 @@ export function ProfileScreen({
             <p className="eyebrow">아기 프로필</p>
             <div className="profile-name-row">
               <h2 className="profile-baby-name">{baby.name}</h2>
-              <button
-                className="profile-edit-button"
-                type="button"
-                onClick={() => setIsProfileEditOpen((current) => !current)}
-              >
-                {isProfileEditOpen ? "수정 닫기" : "프로필 수정"}
-              </button>
+              {canEditProfile ? (
+                <button
+                  className="profile-edit-button"
+                  type="button"
+                  onClick={() => setIsProfileEditOpen((current) => !current)}
+                >
+                  {isProfileEditOpen ? "수정 닫기" : "프로필 수정"}
+                </button>
+              ) : (
+                <button className="profile-edit-button" type="button" onClick={() => setIsPickerOpen(true)}>
+                  아이 변경
+                </button>
+              )}
             </div>
             <p className="profile-baby-meta">
               {formatAge(baby.birthDate)}
@@ -179,7 +189,7 @@ export function ProfileScreen({
             <strong>{baby.inviteCode}</strong>
           </div>
         </div>
-        {isProfileEditOpen ? (
+        {canEditProfile && isProfileEditOpen ? (
           <div className="profile-inline-editor">
             <div>
               <span>성별 수정</span>
@@ -207,11 +217,10 @@ export function ProfileScreen({
           </div>
         ) : null}
       </section>
-      {!isPickerOpen ? <AdBanner placement="profile-bottom" /> : null}
+      <AdBanner placement="profile-bottom" suspended={suspendAds || isPickerOpen || isDeleteConfirmOpen || isProfileEditOpen} />
       <section className="panel">
         <div className="section-heading compact-heading">
           <div>
-            <p className="eyebrow">보호자/계정 정보</p>
             <h2>계정</h2>
           </div>
         </div>
@@ -226,7 +235,7 @@ export function ProfileScreen({
           </div>
           <div>
             <span>저장 방식</span>
-            <strong>{user.isLocal ? "로컬 미리보기" : "Supabase"}</strong>
+            <strong>{user.isLocal ? "로컬 미리보기" : "클라우드"}</strong>
           </div>
         </div>
         <a className="ghost-button full-width policy-link" href="/privacy">
@@ -246,6 +255,7 @@ export function ProfileScreen({
           회원 탈퇴
         </button>
       </section>
+      <RecordExport baby={baby} user={user} key={`${user.id}:${baby.id}`} />
       <section className="panel profile-app-info-panel" aria-label="앱 정보">
         <div className="section-heading compact-heading">
           <div>

@@ -4,6 +4,7 @@ import {
   BabyProfile,
   CreateBabyInput,
   CreateEventInput,
+  GrowthRecord,
   JoinBabyInput,
   UpdateBabyInput,
   UpdateEventInput,
@@ -149,6 +150,15 @@ export async function listLocalEvents(babyId: string): Promise<BabyEvent[]> {
   return readEvents().filter((event) => event.babyId === babyId);
 }
 
+export function listLocalGrowthRecords(babyId: string): GrowthRecord[] {
+  const saved = window.localStorage.getItem(`infant-time-growth-${babyId}`);
+  return saved ? JSON.parse(saved) as GrowthRecord[] : [];
+}
+
+export function writeLocalGrowthRecords(babyId: string, records: GrowthRecord[]) {
+  window.localStorage.setItem(`infant-time-growth-${babyId}`, JSON.stringify(records));
+}
+
 export async function createLocalEvent(input: CreateEventInput): Promise<BabyEvent> {
   const nextEvent: BabyEvent = {
     id: crypto.randomUUID(),
@@ -189,6 +199,11 @@ export async function updateLocalEvent(input: UpdateEventInput): Promise<BabyEve
 
   if (!current) {
     throw new Error("수정할 기록을 찾지 못했습니다.");
+  }
+
+  if (input.expectedSleepStart && (current.eventType !== "sleep" || current.endedAt ||
+    current.babyId !== input.babyId || Date.parse(current.occurredAt) !== Date.parse(input.expectedSleepStart))) {
+    throw new Error("수면 상태가 바뀌었어요. 기록 화면을 다시 열어 주세요.");
   }
 
   const updated: BabyEvent = {

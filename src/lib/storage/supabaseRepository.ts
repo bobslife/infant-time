@@ -273,17 +273,51 @@ export async function joinSupabaseBaby(
   return mapBaby(data);
 }
 
+const recordPageSize = 500;
+
+async function readBabyRecordPages<Row extends { id: string }>(
+  client: SupabaseClient,
+  table: "events" | "growth_records",
+  babyId: string,
+  columns: string,
+  dateColumn: keyof Row & string,
+) {
+  const rows = new Map<string, Row>();
+  let cursor: Row | undefined;
+  do {
+    let query = client
+      .from(table)
+      .select(columns, cursor ? undefined : { count: "exact" })
+      .eq("baby_id", babyId)
+      .order(dateColumn, { ascending: false })
+      .order("id", { ascending: false })
+      .limit(recordPageSize);
+
+    if (cursor) {
+      const date = String(cursor[dateColumn]);
+      query = query.or(
+        `${dateColumn}.lt.${date},and(${dateColumn}.eq.${date},id.lt.${cursor.id})`,
+      );
+    }
+
+    const { data, error, count } = await query.returns<Row[]>();
+    if (error) return { data: null, error };
+
+    for (const row of data) {
+      if (!rows.has(row.id)) rows.set(row.id, row);
+    }
+    if (!cursor && count === data.length) break;
+    cursor = data.at(-1);
+  } while (cursor);
+
+  return { data: Array.from(rows.values()), error: null };
+}
+
 export async function listSupabaseEvents(
   client: SupabaseClient,
   babyId: string,
 ): Promise<BabyEvent[]> {
-  const { data, error } = await client
-    .from("events")
-    .select(eventSelectColumns)
-    .eq("baby_id", babyId)
-    .order("occurred_at", { ascending: false })
-    .returns<EventRow[]>();
-
+  const { data, error } = await readBabyRecordPages<EventRow>(client, "events", babyId, eventSelectColumns, "occurred_at");
   if (!error) {
     return data.map(mapEvent);
   }
@@ -297,12 +331,8 @@ export async function listSupabaseEvents(
     throw error;
   }
 
-  const { data: legacyData, error: legacyError } = await client
-    .from("events")
-    .select(legacyEventSelectColumns)
-    .eq("baby_id", babyId)
-    .order("occurred_at", { ascending: false })
-    .returns<EventRow[]>();
+  const { data: legacyData, error: legacyError } =
+    await readBabyRecordPages<EventRow>(client, "events", babyId, legacyEventSelectColumns, "occurred_at");
 
   if (legacyError) {
     throw legacyError;
@@ -357,7 +387,7 @@ export async function updateSupabaseEvent(
   client: SupabaseClient,
   input: UpdateEventInput,
 ): Promise<BabyEvent> {
-  const { data, error } = await client
+  let query = client
     .from("events")
     .update({
       event_type: input.eventType,
@@ -382,14 +412,21 @@ export async function updateSupabaseEvent(
       meal_reaction: input.mealReaction ?? null,
       note: input.note || null,
     })
-    .eq("id", input.id)
-    .select(eventSelectColumns)
-    .single<EventRow>();
+    .eq("id", input.id);
+  if (input.expectedSleepStart) {
+    query = query.eq("baby_id", input.babyId).eq("event_type", "sleep")
+      .is("ended_at", null).eq("occurred_at", input.expectedSleepStart);
+  }
+  const { data, error } = await query.select(eventSelectColumns).single<EventRow>();
+  if (input.expectedSleepStart && error?.code === "PGRST116") {
+    throw new Error("수면 상태가 바뀌었어요. 기록 화면을 다시 열어 주세요.");
+  }
 
   if (error) {
     throw error;
   }
 
+  if (!data) throw new Error("기록이 변경됐어요. 새로고침 후 다시 확인해 주세요.");
   return mapEvent(data);
 }
 
@@ -408,18 +445,14 @@ export async function listSupabaseGrowthRecords(
   client: SupabaseClient,
   babyId: string,
 ): Promise<GrowthRecord[]> {
-  const { data, error } = await client
-    .from("growth_records")
-    .select(growthRecordSelectColumns)
-    .eq("baby_id", babyId)
-    .order("measured_at", { ascending: true })
-    .returns<GrowthRecordRow[]>();
+  const { data, error } =
+    await readBabyRecordPages<GrowthRecordRow>(client, "growth_records", babyId, growthRecordSelectColumns, "measured_at");
 
   if (error) {
     throw error;
   }
 
-  return data.map(mapGrowthRecord);
+  return data.reverse().map(mapGrowthRecord);
 }
 
 export async function createSupabaseGrowthRecord(
@@ -430,11 +463,7 @@ export async function createSupabaseGrowthRecord(
     .from("growth_records")
     .insert({
       baby_id: input.babyId,
-      measured_at: new Date(input.measuredAt).toISOString(),
-      weight_kg: input.weightKg ?? null,
-      height_cm: input.heightCm ?? null,
-      head_cm: input.headCm ?? null,
-      note: input.note || null,
+      ...growthMeasurementValues(input),
     })
     .select(growthRecordSelectColumns)
     .single<GrowthRecordRow>();
@@ -444,6 +473,45 @@ export async function createSupabaseGrowthRecord(
   }
 
   return mapGrowthRecord(data);
+}
+
+function growthMeasurementValues(input: CreateGrowthRecordInput) {
+  return {
+    measured_at: new Date(input.measuredAt).toISOString(),
+    weight_kg: input.weightKg ?? null,
+    height_cm: input.heightCm ?? null,
+    head_cm: input.headCm ?? null,
+    note: input.note || null,
+  };
+}
+
+export async function updateSupabaseGrowthRecord(
+  client: SupabaseClient,
+  id: string,
+  input: CreateGrowthRecordInput,
+): Promise<GrowthRecord> {
+  const { data, error } = await client
+    .from("growth_records")
+    .update(growthMeasurementValues(input))
+    .eq("id", id)
+    .eq("baby_id", input.babyId)
+    .select(growthRecordSelectColumns)
+    .single<GrowthRecordRow>();
+
+  if (error) throw error;
+  return mapGrowthRecord(data);
+}
+
+export async function deleteSupabaseGrowthRecord(client: SupabaseClient, babyId: string, id: string) {
+  const { error } = await client
+    .from("growth_records")
+    .delete()
+    .eq("id", id)
+    .eq("baby_id", babyId)
+    .select("id")
+    .single();
+
+  if (error) throw error;
 }
 
 export async function deleteSupabaseAccount(client: SupabaseClient): Promise<void> {

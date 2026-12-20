@@ -7,11 +7,9 @@ export function formatDateTime(value: string): string {
   }).format(new Date(value));
 }
 
+const clock = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit" });
 export function formatTime(value: string): string {
-  return new Intl.DateTimeFormat("ko-KR", {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return clock.format(new Date(value));
 }
 
 export function formatRelativeHours(lastIso: string | null, now = new Date()): string {

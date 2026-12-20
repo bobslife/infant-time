@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import { RhythmAnalysisCards } from "../src/components/RhythmAnalysisCards";
 import type { BabyEvent, EventType, FeedingMethod } from "../src/types";
 import "../src/styles.css";
-import "./rhythm-analysis-preview.css";
 
 let eventId = 0;
 function dateAt(dayOffset: number, hour: number, minute = 0) {
@@ -55,15 +54,18 @@ const sampleEvents: BabyEvent[] = Array.from({ length: 7 }, (_, index) => {
 const previewParams = new URLSearchParams(window.location.search);
 const previewEvents = previewParams.has("empty")
   ? []
+  : previewParams.has("all")
+    ? [...sampleEvents, ...(["diaper", "play", "bath", "medicine", "temperature", "memo"] as const)
+      .map((type, index) => event(0, type, index + 8))]
   : previewParams.has("withoutBreast")
     ? sampleEvents.filter((item) => item.eventType !== "feed" || item.feedingMethod !== "breast")
     : sampleEvents;
 
 function Preview() {
   return (
-    <div className="rhythm-preview-shell">
-      <RhythmAnalysisCards events={previewEvents} />
-      <nav className="rhythm-preview-tabs" aria-label="하단 탭 미리보기">
+    <div className="app-shell">
+      <div className="page-frame"><RhythmAnalysisCards events={previewEvents} /></div>
+      <nav className="bottom-tabs" aria-label="하단 탭 미리보기">
         <button type="button"><img src="/icons/home.svg" alt="" />홈</button>
         <button type="button" className="active"><img src="/icons/pattern.svg" alt="" />리듬</button>
         <button type="button"><img src="/icons/grow-up.svg" alt="" />성장</button>

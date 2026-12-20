@@ -128,6 +128,7 @@ export interface CreateEventInput {
 }
 
 export interface UpdateEventInput extends CreateEventInput {
+  expectedSleepStart?: string;
   id: string;
 }
 
