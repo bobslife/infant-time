@@ -1,33 +1,25 @@
 import { Capacitor } from "@capacitor/core";
-import { AdPlacement } from "./adTypes";
+import { AdsenseBanner } from "./AdsenseBanner";
 import { NativeAdMobBanner } from "./NativeAdMobBanner";
 
-interface AdBannerProps {
-  placement: AdPlacement;
+type AdPlacement = "home-bottom" | "growth-bottom" | "profile-bottom";
+const mode = String(import.meta.env.VITE_AD_MODE || import.meta.env.NEXT_PUBLIC_AD_MODE || "off").trim().toLowerCase();
+export const nativeAds = mode === "admob" && Capacitor.isNativePlatform();
+
+function sponsorUrl(value?: string) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
-const admobBannerKeys: Record<AdPlacement, keyof ImportMetaEnv> = {
-  "home-bottom": "VITE_ADMOB_BANNER_HOME_BOTTOM",
-  "activity-bottom": "VITE_ADMOB_BANNER_ACTIVITY_BOTTOM",
-  "analysis-bottom": "VITE_ADMOB_BANNER_ANALYSIS_BOTTOM",
-  "growth-bottom": "VITE_ADMOB_BANNER_GROWTH_BOTTOM",
-  "profile-bottom": "VITE_ADMOB_BANNER_PROFILE_BOTTOM",
-};
-
-const iosAdmobBannerKeys: Record<AdPlacement, keyof ImportMetaEnv> = {
-  "home-bottom": "VITE_ADMOB_IOS_BANNER_HOME_BOTTOM",
-  "activity-bottom": "VITE_ADMOB_IOS_BANNER_ACTIVITY_BOTTOM",
-  "analysis-bottom": "VITE_ADMOB_IOS_BANNER_ANALYSIS_BOTTOM",
-  "growth-bottom": "VITE_ADMOB_IOS_BANNER_GROWTH_BOTTOM",
-  "profile-bottom": "VITE_ADMOB_IOS_BANNER_PROFILE_BOTTOM",
-};
-
-const nextPublicAdmobBannerKeys: Record<AdPlacement, keyof ImportMetaEnv> = {
-  "home-bottom": "NEXT_PUBLIC_ADMOB_BANNER_HOME_BOTTOM",
-  "activity-bottom": "NEXT_PUBLIC_ADMOB_BANNER_ACTIVITY_BOTTOM",
-  "analysis-bottom": "NEXT_PUBLIC_ADMOB_BANNER_ANALYSIS_BOTTOM",
-  "growth-bottom": "NEXT_PUBLIC_ADMOB_BANNER_GROWTH_BOTTOM",
-  "profile-bottom": "NEXT_PUBLIC_ADMOB_BANNER_PROFILE_BOTTOM",
+const sponsor = {
+  title: import.meta.env.VITE_SPONSOR_TITLE?.trim(),
+  brand: import.meta.env.VITE_SPONSOR_BRAND?.trim(),
+  href: sponsorUrl(import.meta.env.VITE_SPONSOR_URL),
 };
 
 const defaultAdMobBannerId = "ca-app-pub-7377226666674587/1204236224";
@@ -36,36 +28,34 @@ function getEnv(key: keyof ImportMetaEnv): string {
   return String(import.meta.env[key] ?? "");
 }
 
-function isAdMobMode(): boolean {
-  const rawMode = (getEnv("VITE_AD_MODE") || getEnv("NEXT_PUBLIC_AD_MODE") || "mock").trim().toLowerCase();
-  return rawMode === "admob";
+function getAdMobBannerId(placement: AdPlacement): string {
+  const key = placement.toUpperCase().replace("-", "_");
+  const sharedId = getEnv(`VITE_ADMOB_BANNER_${key}`) || getEnv(`NEXT_PUBLIC_ADMOB_BANNER_${key}`);
+  return Capacitor.getPlatform() === "ios"
+    ? getEnv(`VITE_ADMOB_IOS_BANNER_${key}`) || sharedId || defaultAdMobBannerId
+    : sharedId;
 }
 
-function getAdMobBannerId(placement: AdPlacement): string {
-  const platform = Capacitor.getPlatform();
-  if (platform === "ios") {
+export function AdBanner({ placement, suspended = false }: { placement: AdPlacement; suspended?: boolean }) {
+  // A booked home placement replaces, rather than stacks with, a network banner.
+  if (placement === "home-bottom" && (mode === "sponsor" || mode === "admob") &&
+      sponsor.title && sponsor.brand && sponsor.href) {
     return (
-      getEnv(iosAdmobBannerKeys[placement]) ||
-      getEnv(admobBannerKeys[placement]) ||
-      getEnv(nextPublicAdmobBannerKeys[placement]) ||
-      defaultAdMobBannerId
+      <aside className="sponsor-slot" aria-label="제휴 광고">
+        <div><span>광고 · {sponsor.brand}</span><strong>{sponsor.title}</strong></div>
+        <a href={sponsor.href} target="_blank" rel="sponsored noopener noreferrer" referrerPolicy="no-referrer"
+          aria-label={`${sponsor.brand} 광고 자세히 보기 (새 창)`}>보기 ↗</a>
+      </aside>
     );
   }
-
-  return getEnv(admobBannerKeys[placement]) || getEnv(nextPublicAdmobBannerKeys[placement]);
-}
-
-function isAdMobTesting(): boolean {
-  const rawValue = getEnv("VITE_ADMOB_TESTING") || getEnv("NEXT_PUBLIC_ADMOB_TESTING");
-  return rawValue === "1" || rawValue === "true";
-}
-
-export function AdBanner({ placement }: AdBannerProps) {
-  const adId = getAdMobBannerId(placement);
-
-  if (!isAdMobMode() || !adId) {
-    return null;
+  if (mode === "adsense" && !Capacitor.isNativePlatform() && placement === "home-bottom") {
+    const client = getEnv("VITE_ADSENSE_CLIENT") || getEnv("NEXT_PUBLIC_ADSENSE_CLIENT");
+    const slot = getEnv("VITE_ADSENSE_SLOT_HOME_BOTTOM") || getEnv("NEXT_PUBLIC_ADSENSE_SLOT_HOME_BOTTOM");
+    if (!/^ca-pub-\d+$/.test(client) || !/^\d+$/.test(slot)) return null;
+    return <aside className="network-slot" aria-label="광고"><span>광고</span><AdsenseBanner client={client} slot={slot} /></aside>;
   }
-
-  return <NativeAdMobBanner adId={adId} isTesting={isAdMobTesting()} />;
+  if (!nativeAds || suspended) return null;
+  const adId = getAdMobBannerId(placement);
+  const testing = getEnv("VITE_ADMOB_TESTING") || getEnv("NEXT_PUBLIC_ADMOB_TESTING");
+  return adId ? <NativeAdMobBanner adId={adId} isTesting={testing === "1" || testing === "true"} /> : null;
 }

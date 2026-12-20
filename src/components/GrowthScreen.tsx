@@ -1,14 +1,4 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import {
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { AdBanner } from "./ads/AdBanner";
 import { listLocalGrowthRecords, writeLocalGrowthRecords } from "../lib/storage/localRepository";
 import { getSupabaseClient } from "../lib/supabase/client";
@@ -22,6 +12,7 @@ import { toLocalDateTimeInputValue } from "../lib/time";
 import { AppUser, BabyProfile, CreateGrowthRecordInput, GrowthRecord } from "../types";
 
 interface GrowthScreenProps {
+  suspendAds?: boolean;
   baby: BabyProfile;
   user: AppUser;
 }
@@ -36,7 +27,84 @@ function sortGrowthRecords(records: GrowthRecord[]): GrowthRecord[] {
   );
 }
 
-export function GrowthScreen({ baby, user }: GrowthScreenProps) {
+const measures = [
+  { key: "weightKg", label: "몸무게", unit: "kg" },
+  { key: "heightCm", label: "키", unit: "cm" },
+  { key: "headCm", label: "머리둘레", unit: "cm" },
+] as const;
+
+function GrowthTrend({ records }: { records: GrowthRecord[] }) {
+  const [metric, setMetric] = useState<string>();
+  const [pointId, setPointId] = useState<string>();
+  const series = useMemo(() => measures.map(measure => ({
+    ...measure,
+    values: records.flatMap(record => {
+      const value = record[measure.key];
+      return value == null ? [] : [{ id: record.id, date: record.measuredAt.slice(0, 10), value }];
+    }),
+  })), [records]);
+  const active = series.find(item => item.key === metric) ??
+    series.find(item => item.values.length >= 2) ?? series.find(item => item.values.length) ?? series[0];
+  const { values, unit, label } = active;
+  const points = useMemo(() => {
+    if (!values.length) return [];
+    const low = Math.min(...values.map(item => item.value));
+    const high = Math.max(...values.map(item => item.value));
+    const first = Date.parse(values[0].date);
+    const span = Date.parse(values[values.length - 1].date) - first;
+    return values.map((item, index) => ({
+      ...item,
+      x: 4 + 292 * (span ? (Date.parse(item.date) - first) / span : index / Math.max(1, values.length - 1)),
+      y: high === low ? 60 : 105 - 90 * (item.value - low) / (high - low),
+    }));
+  }, [values]);
+  const index = points.findIndex(point => point.id === pointId);
+  const selected = index === -1 ? points.length - 1 : index;
+  const point = points[selected];
+  return (
+    <>
+      <div className="growth-latest-grid" role="group" aria-label="성장 그래프 항목">
+        {series.map(item => {
+          const last = item.values.at(-1);
+          const previous = item.values.at(-2);
+          const delta = last && previous ? Number((last.value - previous.value).toFixed(1)) : null;
+          return (
+            <button type="button" key={item.key} aria-pressed={active === item}
+              onClick={() => { setMetric(item.key); setPointId(undefined); }}>
+              <span>{item.label}</span>
+              <strong>{last ? `${last.value}${item.unit}` : "—"}</strong>
+              <small>{delta === null ? last ? "첫 기록" : "기록 없음" :
+                delta === 0 ? "변동 없음" : `${delta > 0 ? "+" : ""}${delta}${item.unit}`}</small>
+            </button>
+          );
+        })}
+      </div>
+      {point && points.length > 1 ? (
+        <div className="growth-trend">
+          <div className="growth-point">
+            <button type="button" aria-label="이전 측정" disabled={!selected} onClick={() => setPointId(points[selected - 1].id)}>‹</button>
+            <output>{point.date} · {label} {point.value}{unit}</output>
+            <button type="button" aria-label="다음 측정" disabled={selected === points.length - 1} onClick={() => setPointId(points[selected + 1].id)}>›</button>
+          </div>
+          <svg viewBox="0 0 300 120" role="img" aria-label={`${label} 변화, 첫 측정 ${points[0].value}${unit}, 최근 ${values.at(-1)?.value}${unit}`}
+            onClick={event => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              const x = (event.clientX - rect.left) * 300 / rect.width;
+              setPointId(points.reduce((near, next) => Math.abs(next.x - x) < Math.abs(near.x - x) ? next : near).id);
+            }}>
+            <polyline fill="none" stroke="#367cf5" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round"
+              points={points.map(p => `${p.x},${p.y}`).join(" ")} />
+            {points.length <= 30 && points.map(p => <circle key={p.id} cx={p.x} cy={p.y} r="2.7" fill="#367cf5" />)}
+            <circle cx={point.x} cy={point.y} r="5" fill="white" stroke="#236de0" strokeWidth="3" />
+          </svg>
+          <div className="growth-axis"><span>{points[0].date}</span><span>{values.at(-1)?.date}</span></div>
+        </div>
+      ) : <p className="empty-copy">{label} 기록이 두 개 이상이면 변화를 볼 수 있어요.</p>}
+    </>
+  );
+}
+
+export function GrowthScreen({ baby, user, suspendAds }: GrowthScreenProps) {
   const [records, setRecords] = useState<GrowthRecord[]>([]);
   const [measuredAt, setMeasuredAt] = useState(todayDate());
   const [weightKg, setWeightKg] = useState("");
@@ -96,19 +164,6 @@ export function GrowthScreen({ baby, user }: GrowthScreenProps) {
       isCancelled = true;
     };
   }, [baby.id, user.isLocal]);
-
-  const latest = records.at(-1) ?? null;
-  const previous = records.at(-2) ?? null;
-  const chartData = useMemo(
-    () =>
-      records.map((record) => ({
-        date: record.measuredAt.slice(5, 10).replace("-", "/"),
-        weightKg: record.weightKg ?? null,
-        heightCm: record.heightCm ?? null,
-        headCm: record.headCm ?? null,
-      })),
-    [records],
-  );
 
   function clearForm() {
     if (editingRecord) setMeasuredAt(todayDate());
@@ -208,65 +263,15 @@ export function GrowthScreen({ baby, user }: GrowthScreenProps) {
           <p className="eyebrow">성장 기록</p>
           <h2>{baby.name} 성장 흐름</h2>
         </div>
-        <div className="growth-latest-grid">
-          <div>
-            <span>몸무게</span>
-            <strong>{latest?.weightKg ? `${latest.weightKg}kg` : "-"}</strong>
-            <small>{latest?.weightKg && previous?.weightKg ? `최근 +${(latest.weightKg - previous.weightKg).toFixed(1)}kg` : "기록 대기"}</small>
-          </div>
-          <div>
-            <span>키</span>
-            <strong>{latest?.heightCm ? `${latest.heightCm}cm` : "-"}</strong>
-            <small>{latest?.heightCm && previous?.heightCm ? `최근 +${(latest.heightCm - previous.heightCm).toFixed(1)}cm` : "기록 대기"}</small>
-          </div>
-          <div>
-            <span>머리둘레</span>
-            <strong>{latest?.headCm ? `${latest.headCm}cm` : "-"}</strong>
-            <small>{latest?.headCm && previous?.headCm ? `최근 +${(latest.headCm - previous.headCm).toFixed(1)}cm` : "기록 대기"}</small>
-          </div>
-        </div>
-      </section>
-
-      <AdBanner placement="growth-bottom" />
-
-      <section className="panel growth-chart-panel">
-        <div className="section-heading compact-heading">
-          <div>
-            <p className="eyebrow">차트</p>
-            <h2>최근 성장 변화</h2>
-          </div>
-        </div>
         {errorMessage ? <p className="error-copy">{errorMessage}</p> : null}
-        {isLoadingRecords ? (
-          <p className="empty-copy">성장 기록을 불러오는 중입니다.</p>
-        ) : chartData.length >= 2 ? (
-          <div className="growth-chart">
-            <ResponsiveContainer width="100%" height={260}>
-              <LineChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#edf0f3" />
-                <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                <YAxis tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Legend
-                  align="right"
-                  wrapperStyle={{ fontSize: 11, fontWeight: 700, color: "#6b7280" }}
-                  iconSize={8}
-                />
-                <Line type="monotone" dataKey="weightKg" name="몸무게 kg" stroke="#3182f6" strokeWidth={2} connectNulls />
-                <Line type="monotone" dataKey="heightCm" name="키 cm" stroke="#16a34a" strokeWidth={2} connectNulls />
-                <Line type="monotone" dataKey="headCm" name="머리둘레 cm" stroke="#ff7aa2" strokeWidth={2} connectNulls />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <p className="empty-copy">성장 기록이 2개 이상이면 변화 차트를 볼 수 있습니다.</p>
-        )}
+        {isLoadingRecords ? <p className="empty-copy">성장 기록을 불러오는 중입니다.</p>
+          : <GrowthTrend records={records} />}
       </section>
+      <AdBanner placement="growth-bottom" suspended={suspendAds || Boolean(editingRecord || deleteRecordId || isSavingRecord)} />
 
       <section className="panel">
         <div className="section-heading compact-heading">
           <div>
-            <p className="eyebrow">입력</p>
             <h2>{editingRecord ? "성장 기록 수정" : "성장 기록 추가"}</h2>
           </div>
         </div>

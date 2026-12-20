@@ -11,6 +11,7 @@ const genderOptions: Array<{ value: BabyGender; label: string; icon: string }> =
 ];
 
 interface ProfileScreenProps {
+  suspendAds?: boolean;
   baby: BabyProfile;
   babies: BabyProfile[];
   user: AppUser;
@@ -23,6 +24,7 @@ interface ProfileScreenProps {
 }
 
 export function ProfileScreen({
+  suspendAds,
   baby,
   babies,
   user,
@@ -215,11 +217,10 @@ export function ProfileScreen({
           </div>
         ) : null}
       </section>
-      {!isPickerOpen ? <AdBanner placement="profile-bottom" /> : null}
+      <AdBanner placement="profile-bottom" suspended={suspendAds || isPickerOpen || isDeleteConfirmOpen || isProfileEditOpen} />
       <section className="panel">
         <div className="section-heading compact-heading">
           <div>
-            <p className="eyebrow">보호자/계정 정보</p>
             <h2>계정</h2>
           </div>
         </div>
@@ -234,7 +235,7 @@ export function ProfileScreen({
           </div>
           <div>
             <span>저장 방식</span>
-            <strong>{user.isLocal ? "로컬 미리보기" : "Supabase"}</strong>
+            <strong>{user.isLocal ? "로컬 미리보기" : "클라우드"}</strong>
           </div>
         </div>
         <a className="ghost-button full-width policy-link" href="/privacy">

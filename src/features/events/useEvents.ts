@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { sleepForDay } from "./sleepForDay";
 import { getSupabaseClient } from "../../lib/supabase/client";
 import {
   createLocalBaby,
@@ -27,7 +28,7 @@ import {
   updateSupabaseBaby,
   updateSupabaseEvent,
 } from "../../lib/storage/supabaseRepository";
-import { startOfToday } from "../../lib/time";
+
 import {
   AppUser,
   BabyEvent,
@@ -43,7 +44,6 @@ import {
   UpdateBabyInput,
 } from "../../types";
 
-const overnightSleepNormalizationLocks = new Set<string>();
 const ensuredProfileUserIds = new Set<string>();
 
 export interface EventSummary {
@@ -105,17 +105,6 @@ function sortDescending(events: BabyEvent[]) {
 function mergeEvents(current: BabyEvent[], changed: BabyEvent[]) {
   const changedIds = new Set(changed.map((event) => event.id));
   return sortDescending([...changed, ...current.filter((event) => !changedIds.has(event.id))]);
-}
-
-function getSleepDurationMinutes(event: BabyEvent, now = new Date()): number {
-  if (event.eventType !== "sleep") {
-    return 0;
-  }
-
-  const start = new Date(event.occurredAt).getTime();
-  const end = event.endedAt ? new Date(event.endedAt).getTime() : now.getTime();
-
-  return Math.max(0, Math.round((end - start) / 60000));
 }
 
 function getEventDurationMinutes(event: BabyEvent, now = new Date()): number {
@@ -181,7 +170,7 @@ export function splitSleepInputByLocalMidnight(input: CreateEventInput): CreateE
 }
 
 function removeEventId(input: CreateEventInput | UpdateEventInput): CreateEventInput {
-  const { id: _id, ...createInput } = input as UpdateEventInput;
+  const { id: _id, expectedSleepStart: _expected, ...createInput } = input as UpdateEventInput;
   return createInput;
 }
 
@@ -197,7 +186,7 @@ export function buildDailySummary(events: BabyEvent[], date: string): DailyEvent
 
   const feedEvents = dayEvents.filter((event) => event.eventType === "feed");
   const mealEvents = dayEvents.filter((event) => event.eventType === "meal");
-  const sleepEvents = dayEvents.filter((event) => event.eventType === "sleep");
+  const sleep = sleepForDay(events, targetStart, targetEnd, new Date());
   const playEvents = dayEvents.filter((event) => event.eventType === "play");
 
   return {
@@ -210,8 +199,8 @@ export function buildDailySummary(events: BabyEvent[], date: string): DailyEvent
     breastMinutes: feedEvents.reduce((total, event) => total + getBreastMinutes(event), 0),
     mealCount: mealEvents.length,
     mealTotalG: mealEvents.reduce((total, event) => total + (event.mealAmountG ?? 0), 0),
-    sleepCount: sleepEvents.length,
-    sleepMinutes: sleepEvents.reduce((total, event) => total + getSleepDurationMinutes(event), 0),
+    sleepCount: sleep.count,
+    sleepMinutes: sleep.minutes,
     peeCount: dayEvents.filter((event) => event.eventType === "pee").length,
     poopCount: dayEvents.filter((event) => event.eventType === "poop").length,
     diaperCount: dayEvents.filter((event) => ["diaper", "pee", "poop"].includes(event.eventType)).length,
@@ -235,7 +224,7 @@ export function buildSummary(events: BabyEvent[], now = new Date()): EventSummar
   const todayFeedEvents = todayEvents.filter((event) => event.eventType === "feed");
   const todayMealEvents = todayEvents.filter((event) => event.eventType === "meal");
   const poopEvents = events.filter((event) => event.eventType === "poop");
-  const sleepEvents = todayEvents.filter((event) => event.eventType === "sleep");
+  const sleep = sleepForDay(events, today, tomorrow, now);
   const playEvents = todayEvents.filter((event) => event.eventType === "play");
   const activeSleep = events.find((event) => event.eventType === "sleep" && !event.endedAt) ?? null;
   const temperatureEvents = events.filter((event) => event.eventType === "temperature");
@@ -250,11 +239,6 @@ export function buildSummary(events: BabyEvent[], now = new Date()): EventSummar
     const previous = new Date(feedEvents[1].occurredAt).getTime();
     latestFeedGapMinutes = Math.round((latest - previous) / 60000);
   }
-
-  const todaySleepMinutes = sleepEvents.reduce(
-    (total, event) => total + getSleepDurationMinutes(event),
-    0,
-  );
 
   return {
     lastFeedAt,
@@ -276,8 +260,8 @@ export function buildSummary(events: BabyEvent[], now = new Date()): EventSummar
     todayBreastMinutes: todayFeedEvents.reduce((total, event) => total + getBreastMinutes(event), 0),
     todayMealCount: todayMealEvents.length,
     todayMealTotalG: todayMealEvents.reduce((total, event) => total + (event.mealAmountG ?? 0), 0),
-    todaySleepCount: sleepEvents.length,
-    todaySleepMinutes,
+    todaySleepCount: sleep.count,
+    todaySleepMinutes: sleep.minutes,
     todayPeeCount: todayEvents.filter((event) => event.eventType === "pee").length,
     todayPoopCount: todayEvents.filter((event) => event.eventType === "poop").length,
     todayDiaperCount: todayEvents.filter((event) => ["diaper", "pee", "poop"].includes(event.eventType)).length,
@@ -314,87 +298,6 @@ export function useEvents() {
     [],
   );
 
-  const normalizeOvernightSleep = useCallback(
-    async (nextUser: AppUser, nextBaby: BabyProfile, nextEvents: BabyEvent[]) => {
-      const todayStart = startOfToday();
-      const midnightIso = todayStart.toISOString();
-      const lockKey = `${nextBaby.id}:${midnightIso}`;
-      const openSleeps = nextEvents.filter((event) => event.eventType === "sleep" && !event.endedAt);
-      const overnightSleeps = openSleeps.filter(
-        (event) => new Date(event.occurredAt).getTime() < todayStart.getTime(),
-      );
-
-      if (overnightSleeps.length === 0) {
-        return nextEvents;
-      }
-
-      const midnightOpenSleep =
-        openSleeps.find((event) => new Date(event.occurredAt).getTime() === todayStart.getTime()) ?? null;
-
-      if (overnightSleepNormalizationLocks.has(lockKey)) {
-        return nextEvents;
-      }
-
-      overnightSleepNormalizationLocks.add(lockKey);
-
-      const closeInputs: UpdateEventInput[] = overnightSleeps.map((sleep) => ({
-        id: sleep.id,
-        babyId: sleep.babyId,
-        eventType: sleep.eventType,
-        occurredAt: sleep.occurredAt,
-        endedAt: midnightIso,
-        amountMl: sleep.amountMl,
-        feedingMethod: sleep.feedingMethod,
-        breastLeftMinutes: sleep.breastLeftMinutes,
-        breastRightMinutes: sleep.breastRightMinutes,
-        diaperType: sleep.diaperType,
-        poopAmount: sleep.poopAmount,
-        poopColor: sleep.poopColor,
-        medicineName: sleep.medicineName,
-        medicineDose: sleep.medicineDose,
-        medicineNextAt: sleep.medicineNextAt,
-        temperatureC: sleep.temperatureC,
-        temperatureLocation: sleep.temperatureLocation,
-        mealName: sleep.mealName,
-        mealAmountG: sleep.mealAmountG,
-        mealReaction: sleep.mealReaction,
-        note: sleep.note,
-      }));
-
-      try {
-        const closedSleeps = await Promise.all(
-          closeInputs.map((input) =>
-            client && !nextUser.isLocal
-              ? updateSupabaseEvent(client, input)
-              : updateLocalEvent(input),
-          ),
-        );
-        const closedSleepMap = new Map(closedSleeps.map((sleep) => [sleep.id, sleep]));
-        const nextNormalizedEvents = nextEvents.map((event) => closedSleepMap.get(event.id) ?? event);
-
-        if (midnightOpenSleep) {
-          return sortDescending(nextNormalizedEvents);
-        }
-
-        const createInput: CreateEventInput = {
-          babyId: nextBaby.id,
-          eventType: "sleep",
-          occurredAt: midnightIso,
-          note: overnightSleeps[0]?.note,
-        };
-        const createdSleep =
-          client && !nextUser.isLocal
-            ? await createSupabaseEvent(client, nextUser.id, createInput)
-            : await createLocalEvent(createInput);
-
-        return sortDescending([createdSleep, ...nextNormalizedEvents]);
-      } finally {
-        overnightSleepNormalizationLocks.delete(lockKey);
-      }
-    },
-    [client],
-  );
-
   const loadEventsForBaby = useCallback(
     async (nextUser: AppUser, nextBaby: BabyProfile) => {
       const nextEvents =
@@ -402,21 +305,11 @@ export function useEvents() {
           ? await listSupabaseEvents(client, nextBaby.id)
           : await listLocalEvents(nextBaby.id);
 
-      let normalizedEvents = nextEvents;
-      try {
-        normalizedEvents = await normalizeOvernightSleep(nextUser, nextBaby, nextEvents);
-      } catch (error) {
-        setErrorMessage(
-          error instanceof Error
-            ? error.message
-            : "자정 경계의 수면 기록을 자동으로 보정하지 못했습니다.",
-        );
-      }
-
+      // Keep the original start editable until wake-up. Only completed sleeps are split.
       setBaby(nextBaby);
-      commitEvents(normalizedEvents);
+      commitEvents(nextEvents);
     },
-    [client, commitEvents, normalizeOvernightSleep],
+    [client, commitEvents],
   );
 
   const loadForUser = useCallback(
@@ -907,7 +800,7 @@ export function useEvents() {
 
       if (sleepSegments.length > 1) {
         const [firstSegment, ...remainingSegments] = sleepSegments;
-        const updatedInput: UpdateEventInput = { ...firstSegment, id: input.id };
+        const updatedInput: UpdateEventInput = { ...firstSegment, id: input.id, expectedSleepStart: input.expectedSleepStart };
         const updated =
           client && !user.isLocal
             ? await updateSupabaseEvent(client, updatedInput)

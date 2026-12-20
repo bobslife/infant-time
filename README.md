@@ -177,45 +177,27 @@ MVP 1차 구현 스택은 `React + Vite + Supabase + Vercel`로 정합니다.
 
 ## 광고 설정
 
-광고 영역은 하단 탭 바로 위의 일반 문서 흐름에만 배치합니다. 수유, 수면, 기저귀 저장 버튼 주변과 Bottom Sheet 내부에는 광고를 넣지 않습니다.
+기본값은 `VITE_AD_MODE=off`입니다. 모든 값은 빌드 시 공개되므로 비밀 키나 사용자 정보를 넣지 않습니다.
 
-개발 중에는 mock 광고가 표시됩니다.
+| 모드 | 노출 위치 | 조건 |
+| --- | --- | --- |
+| `admob` | 네이티브 앱의 홈·성장·프로필 | 하단 탭과 콘텐츠 사이에 실제 배너 높이만큼 공간을 확보합니다. |
+| `sponsor` | 홈 요약과 최근 기록 사이 | 아래 세 값이 모두 있을 때만 노출합니다. |
+| `adsense` | 웹 홈 요약과 최근 기록 사이 | `VITE_ADSENSE_CLIENT`와 `VITE_ADSENSE_SLOT_HOME_BOTTOM`이 필요합니다. |
+| `off` | 없음 | 광고와 빈 공간을 모두 숨깁니다. |
 
-```env
-VITE_AD_MODE=mock
-```
-
-광고 숨김:
-
-```env
-VITE_AD_MODE=off
-```
-
-자체 스폰서/제휴 영역:
+제휴 광고 예시입니다. 실제 캠페인 정보로 교체한 뒤 빌드합니다.
 
 ```env
 VITE_AD_MODE=sponsor
+VITE_SPONSOR_BRAND=예시 브랜드
+VITE_SPONSOR_TITLE=제휴 캠페인 제목
+VITE_SPONSOR_URL=https://example.org/campaign
 ```
 
-AdSense 사용:
+`admob` 모드에서도 위 세 값을 설정하면 홈만 제휴 광고로 바뀝니다. 제목, 광고주, HTTPS 링크를 모두 확인한 뒤 노출하며, 별도의 보기 버튼을 눌렀을 때만 링크가 열립니다. 기록 데이터는 링크에 포함하지 않습니다. 리듬 탭과 입력창에는 광고를 넣지 않습니다.
 
-```env
-VITE_AD_MODE=adsense
-VITE_ADSENSE_CLIENT=ca-pub-xxxxxxxxxxxxxxxx
-VITE_ADSENSE_SLOT_HOME_BOTTOM=xxxxxxxxxx
-VITE_ADSENSE_SLOT_ACTIVITY_BOTTOM=xxxxxxxxxx
-VITE_ADSENSE_SLOT_ANALYSIS_BOTTOM=xxxxxxxxxx
-VITE_ADSENSE_SLOT_GROWTH_BOTTOM=xxxxxxxxxx
-VITE_ADSENSE_SLOT_PROFILE_BOTTOM=xxxxxxxxxx
-```
-
-Vite 설정에서 `NEXT_PUBLIC_*` 환경변수도 읽을 수 있게 열어두었지만, 이 프로젝트에서는 `VITE_*` 사용을 기본으로 합니다.
-
-주의:
-
-- AdSense는 승인을 받은 도메인에서만 실제 광고가 정상 표시됩니다.
-- iOS 앱으로 패키징할 경우 WebView 안의 AdSense보다 네이티브 AdMob 배너를 별도로 검토해야 합니다.
-- 광고는 앱의 핵심 기록 UX보다 우선하지 않습니다.
+네이티브 테스트 시 `VITE_ADMOB_TESTING=true`로 설정하고 작은 화면, 키보드, 기록 입력창, 아이 변경, 계정 삭제 화면에서 배너가 사라지는지 확인합니다. 배너 요청이 실패하거나 동의 상태를 확인할 수 없으면 광고를 표시하지 않습니다.
 
 ## AdMob app-ads.txt 설정
 

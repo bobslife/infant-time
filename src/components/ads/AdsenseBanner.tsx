@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 interface AdsenseBannerProps {
   client: string;
@@ -12,7 +12,10 @@ declare global {
 }
 
 export function AdsenseBanner({ client, slot }: AdsenseBannerProps) {
+  const requested = useRef(false);
   useEffect(() => {
+    if (requested.current) return;
+    requested.current = true;
     if (!document.querySelector(`script[data-infant-time-adsense="${client}"]`)) {
       const script = document.createElement("script");
       script.async = true;

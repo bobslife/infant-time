@@ -1,8 +1,8 @@
 import { SHOW_EMPTY_INTAKE_PREVIEW } from "./features/meals/homeIntakePreview";
 import { lazy, Suspense, useEffect, useRef, useState, type TouchEvent } from "react";
-import { Capacitor } from "@capacitor/core";
+import { activities, activityFor } from "./features/events/activities";
 import { AppFeedbackSnackbar, type AppFeedback } from "./components/AppFeedbackSnackbar";
-import { AdBanner } from "./components/ads/AdBanner";
+import { AdBanner, nativeAds } from "./components/ads/AdBanner";
 import { BabySetup } from "./components/BabySetup";
 import { EventInputScreen } from "./components/EventInputScreen";
 import { EventList } from "./components/EventList";
@@ -43,11 +43,6 @@ const PULL_FRICTION = 0.45;
 const GrowthScreen = lazy(() =>
   import("./components/GrowthScreen").then((module) => ({ default: module.GrowthScreen })),
 );
-const rawAdMode = String(import.meta.env.VITE_AD_MODE ?? import.meta.env.NEXT_PUBLIC_AD_MODE ?? "mock")
-  .trim()
-  .toLowerCase();
-const isAdMobMode = rawAdMode === "admob";
-
 type PushPermissionPromptMode = "permission" | "settings";
 
 function getFeedIntervalStorageKey(babyId: string) {
@@ -76,6 +71,8 @@ function toCreateEventInput(event: BabyEvent): CreateEventInput {
     medicineNextAt: event.medicineNextAt,
     temperatureC: event.temperatureC,
     temperatureLocation: event.temperatureLocation,
+    mealStage: event.mealStage,
+    mealToppings: event.mealToppings,
     mealName: event.mealName,
     mealAmountG: event.mealAmountG,
     mealReaction: event.mealReaction,
@@ -93,21 +90,9 @@ function getEventFeedbackLabel(event: BabyEvent): string {
     return `분유 ${event.amountMl ?? 0}ml`;
   }
 
-  const labels: Record<EventType, string> = {
-    feed: "수유",
-    sleep: "수면",
-    diaper: "기저귀",
-    medicine: "약",
-    temperature: "체온",
-    meal: "이유식",
-    memo: "메모",
-    pee: "소변",
-    poop: "대변",
-    bath: "목욕",
-    play: "놀이",
-  };
-
-  return labels[event.eventType];
+  if (event.eventType === "pee") return "소변";
+  if (event.eventType === "poop") return "대변";
+  return activityFor(event)?.label ?? "기록";
 }
 
 export function App() {
@@ -164,17 +149,11 @@ export function App() {
   const homeScrollResetKeyRef = useRef<string | null>(null);
   const appUpdate = useAppUpdateGate();
 
-  useEffect(() => {
-    void import("./components/GrowthScreen").catch(() => undefined);
-  }, []);
-
-  useEffect(() => {
-    window.dispatchEvent(
-      new CustomEvent("infant-time-admob-visibility", {
-        detail: { hidden: isInputModalOpen || Boolean(pushPermissionPromptMode) },
-      }),
-    );
-  }, [isInputModalOpen, pushPermissionPromptMode]);
+  const pageRef = useRef<HTMLDivElement>(null);
+  function scrollToTop() {
+    if (pageRef.current) pageRef.current.scrollTop = 0;
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }
 
   useEffect(() => {
     if (!user) {
@@ -201,7 +180,7 @@ export function App() {
     homeScrollResetKeyRef.current = resetKey;
 
     const resetHomeScroll = () => {
-      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      scrollToTop();
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
     };
@@ -276,12 +255,20 @@ export function App() {
       return;
     }
 
+    const opener = document.activeElement;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeInputModal();
+    };
+    document.addEventListener("keydown", escape);
+    document.querySelector<HTMLElement>(".input-modal-panel")?.focus({ preventScroll: true });
     const previousOverflow = document.body.style.overflow;
     const previousOverscrollBehavior = document.body.style.overscrollBehavior;
     document.body.style.overflow = "hidden";
     document.body.style.overscrollBehavior = "contain";
 
     return () => {
+      document.removeEventListener("keydown", escape);
+      if (opener instanceof window.HTMLElement) opener.focus({ preventScroll: true });
       document.body.style.overflow = previousOverflow;
       document.body.style.overscrollBehavior = previousOverscrollBehavior;
     };
@@ -469,7 +456,9 @@ export function App() {
     completeEventSave();
     const primaryEvent = updatedEvents[0];
     showFeedback({
-      message: primaryEvent ? `${getEventFeedbackLabel(primaryEvent)} 기록을 수정했어요.` : "기록을 수정했어요.",
+      message: input.expectedSleepStart && !input.endedAt
+        ? "수면 기록을 수정했어요. 수면은 계속돼요."
+        : primaryEvent ? `${getEventFeedbackLabel(primaryEvent)} 기록을 수정했어요.` : "기록을 수정했어요.",
       tone: "success",
       primaryAction: primaryEvent
         ? {
@@ -497,8 +486,9 @@ export function App() {
     const previousEvent = { ...activeEvent };
 
     try {
-      await updateEvent({
+      const [, ...extraSegments] = await updateEvent({
         ...toCreateEventInput(activeEvent),
+        expectedSleepStart: eventType === "sleep" ? activeEvent.occurredAt : undefined,
         id: activeEvent.id,
         endedAt: new Date().toISOString(),
       });
@@ -510,6 +500,7 @@ export function App() {
           onClick: async () => {
             try {
               await updateEvent({ ...toCreateEventInput(previousEvent), id: previousEvent.id });
+              await Promise.all(extraSegments.map((segment) => deleteEvent(segment.id)));
               showFeedback({ message: `${eventLabel} 종료를 취소했어요.`, tone: "neutral" });
             } catch {
               showFeedback({ message: `${eventLabel} 종료를 취소하지 못했어요.`, tone: "error" });
@@ -536,7 +527,7 @@ export function App() {
   function completeEventSave() {
     setEditingEvent(null);
     setIsInputModalOpen(false);
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    scrollToTop();
   }
 
   async function handleDeleteEvent(event: BabyEvent) {
@@ -564,6 +555,7 @@ export function App() {
   }
 
   function handleEditEvent(event: BabyEvent) {
+    setFeedback(null);
     setEditingEvent(event);
     setInputInitialDate(null);
     setInputEventType(event.eventType === "pee" || event.eventType === "poop" ? "diaper" : event.eventType);
@@ -576,6 +568,7 @@ export function App() {
     feedingMethod: FeedingMethod = "bottle",
     initialDate: string | null = null,
   ) {
+    setFeedback(null);
     setEditingEvent(null);
     setInputEventType(eventType);
     setInputFeedingMethod(feedingMethod);
@@ -586,7 +579,7 @@ export function App() {
   function handleTabChange(tab: AppTab) {
     setEditingEvent(null);
     setActiveTab(tab);
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    scrollToTop();
   }
 
   function closeInputModal() {
@@ -599,18 +592,10 @@ export function App() {
     editingEvent?.eventType === "feed"
       ? editingEvent.feedingMethod ?? "bottle"
       : inputFeedingMethod;
-  const inputModalTitle =
-    inputEventType === "feed"
-      ? inputModalFeedingMethod === "breast"
-        ? editingEvent
-          ? "모유 기록 수정"
-          : "모유 기록"
-        : editingEvent
-          ? "분유 기록 수정"
-          : "분유 기록"
-      : editingEvent
-        ? "기록 수정"
-        : "바로 남기기";
+  const inputLabel = activities.find(item => item.type === inputEventType &&
+    (!item.method || item.method === inputModalFeedingMethod))?.label ?? "";
+  const inputModalTitle = `${inputLabel} 기록${editingEvent ? " 수정" : ""}`;
+
   function resetPullState() {
     touchStartRef.current = null;
     pullDistanceRef.current = 0;
@@ -619,7 +604,8 @@ export function App() {
   }
 
   function handleTouchStart(event: TouchEvent<HTMLElement>) {
-    if (isRefreshing || event.touches.length !== 1 || window.scrollY > 0) {
+    if ((event.target as Element).closest('[role="dialog"], input, textarea, select, .bottom-tabs')) return;
+    if (isRefreshing || event.touches.length !== 1 || window.scrollY > 0 || (pageRef.current?.scrollTop ?? 0) > 0) {
       return;
     }
 
@@ -636,7 +622,7 @@ export function App() {
       return;
     }
 
-    if (window.scrollY > 0) {
+    if (window.scrollY > 0 || (pageRef.current?.scrollTop ?? 0) > 0) {
       resetPullState();
       return;
     }
@@ -716,11 +702,9 @@ export function App() {
     return <BabySetup errorMessage={errorMessage} onSubmit={createBaby} onJoin={joinBaby} />;
   }
 
-  const genderThemeClass = baby.gender === "girl" ? "app-shell-girl" : "app-shell-boy";
-
   return (
     <main
-      className={`app-shell ${genderThemeClass}${isAdMobMode ? " app-shell-admob" : ""}${isRefreshing ? " refreshing" : ""}`}
+      className={`app-shell${nativeAds ? " app-shell-admob" : ""}${isRefreshing ? " refreshing" : ""}`}
       onTouchCancel={handleTouchEnd}
       onTouchEnd={handleTouchEnd}
       onTouchMove={handleTouchMove}
@@ -735,10 +719,10 @@ export function App() {
         {isRefreshing ? "새로고침 중..." : pullDistance >= PULL_REFRESH_THRESHOLD ? "놓으면 새로고침" : "당겨서 새로고침"}
       </div>
       {feedback ? <AppFeedbackSnackbar feedback={feedback} onDismiss={() => setFeedback(null)} /> : null}
-      <div className="page-frame">
+      <div className="page-frame" ref={pageRef} inert={isInputModalOpen || Boolean(pushPermissionPromptMode)}>
         {errorMessage ? <p className="error-copy">{errorMessage}</p> : null}
         {activeTab === "home" ? (
-          <section className="screen-stack">
+          <section className="screen-stack" key={baby.id}>
             <SummaryCards
               previewEmptyIntake={SHOW_EMPTY_INTAKE_PREVIEW}
               baby={baby}
@@ -750,8 +734,8 @@ export function App() {
               onWakeSleep={handleWakeSleep}
               onEndPlay={handleEndPlay}
             />
+            <AdBanner placement="home-bottom" suspended={isInputModalOpen || Boolean(pushPermissionPromptMode)} />
             <EventList events={events} onDelete={handleDeleteEvent} onEdit={handleEditEvent} />
-            <AdBanner placement="home-bottom" />
           </section>
         ) : null}
         {activeTab === "pattern" ? (
@@ -762,13 +746,14 @@ export function App() {
         {activeTab === "growth" ? (
           <section className="screen-stack">
             <Suspense fallback={<p className="empty-copy">성장 기록을 불러오는 중입니다.</p>}>
-              <GrowthScreen baby={baby} user={user} />
+              <GrowthScreen baby={baby} user={user} suspendAds={Boolean(pushPermissionPromptMode) || isInputModalOpen} />
             </Suspense>
           </section>
         ) : null}
         {activeTab === "profile" ? (
           <section className="screen-stack">
             <ProfileScreen
+              suspendAds={Boolean(pushPermissionPromptMode) || isInputModalOpen}
               babies={babies}
               baby={baby}
               user={user}
@@ -841,6 +826,7 @@ export function App() {
             aria-label={inputModalTitle}
             aria-modal="true"
             className="input-modal-panel"
+            tabIndex={-1}
             role="dialog"
             onMouseDown={(event) => event.stopPropagation()}
           >
@@ -852,7 +838,6 @@ export function App() {
               baby={baby}
               editingEvent={editingEvent}
               events={events}
-              hideAds
               initialDate={inputInitialDate}
               initialEventType={inputEventType}
               initialFeedingMethod={inputFeedingMethod}
@@ -862,11 +847,12 @@ export function App() {
           </section>
         </div>
       ) : null}
-      <nav className="bottom-tabs" aria-label="주요 메뉴">
+      <nav inert={isInputModalOpen || Boolean(pushPermissionPromptMode)} className="bottom-tabs" aria-label="주요 메뉴">
         {tabs.map((tab) => (
           <button
             className={`tab-${tab.id}${activeTab === tab.id ? " active" : ""}`}
             key={tab.id}
+            aria-current={activeTab === tab.id ? "page" : undefined}
             type="button"
             onClick={() => handleTabChange(tab.id)}
           >

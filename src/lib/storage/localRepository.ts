@@ -201,6 +201,11 @@ export async function updateLocalEvent(input: UpdateEventInput): Promise<BabyEve
     throw new Error("수정할 기록을 찾지 못했습니다.");
   }
 
+  if (input.expectedSleepStart && (current.eventType !== "sleep" || current.endedAt ||
+    current.babyId !== input.babyId || Date.parse(current.occurredAt) !== Date.parse(input.expectedSleepStart))) {
+    throw new Error("수면 상태가 바뀌었어요. 기록 화면을 다시 열어 주세요.");
+  }
+
   const updated: BabyEvent = {
     ...current,
     babyId: input.babyId,

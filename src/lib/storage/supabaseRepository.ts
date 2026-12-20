@@ -387,7 +387,7 @@ export async function updateSupabaseEvent(
   client: SupabaseClient,
   input: UpdateEventInput,
 ): Promise<BabyEvent> {
-  const { data, error } = await client
+  let query = client
     .from("events")
     .update({
       event_type: input.eventType,
@@ -412,14 +412,21 @@ export async function updateSupabaseEvent(
       meal_reaction: input.mealReaction ?? null,
       note: input.note || null,
     })
-    .eq("id", input.id)
-    .select(eventSelectColumns)
-    .single<EventRow>();
+    .eq("id", input.id);
+  if (input.expectedSleepStart) {
+    query = query.eq("baby_id", input.babyId).eq("event_type", "sleep")
+      .is("ended_at", null).eq("occurred_at", input.expectedSleepStart);
+  }
+  const { data, error } = await query.select(eventSelectColumns).single<EventRow>();
+  if (input.expectedSleepStart && error?.code === "PGRST116") {
+    throw new Error("수면 상태가 바뀌었어요. 기록 화면을 다시 열어 주세요.");
+  }
 
   if (error) {
     throw error;
   }
 
+  if (!data) throw new Error("기록이 변경됐어요. 새로고침 후 다시 확인해 주세요.");
   return mapEvent(data);
 }
 

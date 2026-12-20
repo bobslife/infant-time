@@ -1,3 +1,5 @@
+import { activities, activityFor } from "../features/events/activities";
+import { sleepForDay } from "../features/events/sleepForDay";
 import { PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { MealToppingChips } from "./MealToppingChips";
 import { getMealCombination } from "../features/meals/toppings";
@@ -9,34 +11,6 @@ interface EventListProps {
   onDelete: (event: BabyEvent) => Promise<void>;
   onEdit: (event: BabyEvent) => void;
 }
-
-const eventLabels: Record<BabyEvent["eventType"], string> = {
-  feed: "분유",
-  sleep: "수면",
-  pee: "소변",
-  poop: "대변",
-  diaper: "기저귀",
-  medicine: "약",
-  temperature: "체온",
-  meal: "이유식",
-  memo: "메모",
-  bath: "목욕",
-  play: "놀이",
-};
-
-const eventIcons: Record<BabyEvent["eventType"], string> = {
-  feed: "/icons/feeding.svg",
-  sleep: "/icons/sleeping.svg",
-  pee: "/icons/pee.svg",
-  poop: "/icons/poo.svg",
-  diaper: "/icons/diaper.svg",
-  medicine: "/icons/pill.svg",
-  temperature: "/icons/thermometer.svg",
-  meal: "/icons/babyfood.svg",
-  memo: "/icons/memo.svg",
-  bath: "/icons/bath.svg",
-  play: "/icons/play.svg",
-};
 
 const DATE_PAGE_SIZE = 7;
 
@@ -77,7 +51,7 @@ function eventDetail(event: BabyEvent): string {
 
   if (event.eventType === "sleep") {
     if (!event.endedAt) {
-      return "수면";
+      return "진행 중";
     }
 
     const minutes = Math.max(
@@ -119,13 +93,7 @@ function eventDetail(event: BabyEvent): string {
     return event.mealAmountG == null ? "양 미입력" : `${event.mealAmountG}g`;
   }
 
-  if (event.eventType === "memo") {
-    return "메모";
-  }
-
-  if (event.eventType === "bath") {
-    return "목욕";
-  }
+  if (event.eventType === "memo" || event.eventType === "bath" || event.eventType === "pee") return "";
 
   if (event.eventType === "play") {
     return getPlayDurationLabel(event);
@@ -154,10 +122,8 @@ function getPlayDurationLabel(event: BabyEvent): string {
 }
 
 function eventIcon(event: BabyEvent): string {
-  if (event.eventType === "feed" && (event.feedingMethod ?? "bottle") === "breast") {
-    return "/icons/breastfeed.svg";
-  }
-
+  if (event.eventType === "pee") return "/icons/pee.svg";
+  if (event.eventType === "poop") return "/icons/poo.svg";
   if (event.eventType === "diaper") {
     if (event.diaperType === "wet") {
       return "/icons/pee.svg";
@@ -170,7 +136,7 @@ function eventIcon(event: BabyEvent): string {
     return "/icons/diaper.svg";
   }
 
-  return eventIcons[event.eventType];
+  return `/icons/${activityFor(event)?.icon ?? "memo"}.svg`;
 }
 
 function eventLabel(event: BabyEvent): string {
@@ -184,7 +150,9 @@ function eventLabel(event: BabyEvent): string {
     return mealName && mealName !== generatedCombination ? `이유식 (${mealName})` : "이유식";
   }
 
-  return eventLabels[event.eventType];
+  if (event.eventType === "pee") return "소변";
+  if (event.eventType === "poop") return "대변";
+  return activityFor(event)?.label ?? "기록";
 }
 
 function eventDateKey(event: BabyEvent): string {
@@ -213,15 +181,17 @@ function formatDateHeader(dateKey: string): string {
 function groupEventsByDate(events: BabyEvent[]) {
   const groups = new Map<string, BabyEvent[]>();
 
-  const sortedEvents = [...events].sort(
-    (left, right) => new Date(right.occurredAt).getTime() - new Date(left.occurredAt).getTime(),
-  );
+  // useEvents and both repositories already return newest-first records.
 
-  sortedEvents.forEach((event) => {
+  events.forEach((event) => {
     const key = eventDateKey(event);
-    groups.set(key, [...(groups.get(key) ?? []), event]);
+    const group = groups.get(key);
+    if (group) group.push(event);
+    else groups.set(key, [event]);
   });
 
+  const now = new Date();
+  const ongoing = events.filter((event) => event.eventType === "sleep" && !event.endedAt);
   return Array.from(groups.entries()).map(([dateKey, groupEvents]) => {
     const feedTotalMl = groupEvents
       .filter(
@@ -237,13 +207,13 @@ function groupEventsByDate(events: BabyEvent[]) {
           total + (event.breastLeftMinutes ?? 0) + (event.breastRightMinutes ?? 0),
         0,
       );
-    const sleepMinutes = groupEvents
-      .filter((event) => event.eventType === "sleep")
-      .reduce((total, event) => {
-        const start = new Date(event.occurredAt).getTime();
-        const end = event.endedAt ? new Date(event.endedAt).getTime() : new Date().getTime();
-        return total + Math.max(0, Math.round((end - start) / 60000));
-      }, 0);
+    const dayStart = new Date(`${dateKey}T00:00:00`);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+    const { minutes: sleepMinutes } = sleepForDay(
+      [...groupEvents, ...ongoing.filter((event) => Date.parse(event.occurredAt) < dayStart.getTime())],
+      dayStart, dayEnd, now,
+    );
 
     const mealTotalG = groupEvents
       .filter((event) => event.eventType === "meal")
@@ -267,18 +237,23 @@ function groupEventsByDate(events: BabyEvent[]) {
 }
 
 export function EventList({ events, onDelete, onEdit }: EventListProps) {
-  const [dragStart, setDragStart] = useState<{ id: string; x: number } | null>(null);
+  const dragStart = useRef<{ id: string; x: number } | null>(null);
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [visibleDateCount, setVisibleDateCount] = useState(DATE_PAGE_SIZE);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
-  const groupedEvents = useMemo(() => groupEventsByDate(events), [events]);
+  const [filter, setFilter] = useState("");
+  const available = useMemo(() => new Set(events.map(event => activityFor(event)?.icon)), [events]);
+  const selected = available.has(filter) ? filter : "";
+  const groupedEvents = useMemo(() => groupEventsByDate(
+    selected ? events.filter(event => activityFor(event)?.icon === selected) : events,
+  ), [events, selected]);
   const visibleGroups = groupedEvents.slice(0, visibleDateCount);
   const hasMoreGroups = visibleDateCount < groupedEvents.length;
 
   useEffect(() => {
     setVisibleDateCount(DATE_PAGE_SIZE);
     setOpenedId(null);
-  }, [events]);
+  }, [events, selected]);
 
   useEffect(() => {
     if (!hasMoreGroups) {
@@ -306,16 +281,21 @@ export function EventList({ events, onDelete, onEdit }: EventListProps) {
   }, [groupedEvents.length, hasMoreGroups]);
 
   function handlePointerDown(event: PointerEvent<HTMLElement>, babyEvent: BabyEvent) {
-    setDragStart({ id: babyEvent.id, x: event.clientX });
+    dragStart.current = { id: babyEvent.id, x: event.clientX };
   }
 
   function handlePointerUp(event: PointerEvent<HTMLElement>, babyEvent: BabyEvent) {
-    if (!dragStart || dragStart.id !== babyEvent.id) {
+    if (!dragStart.current || dragStart.current.id !== babyEvent.id) {
       return;
     }
 
-    const distance = event.clientX - dragStart.x;
-    setDragStart(null);
+    const distance = event.clientX - dragStart.current.x;
+    dragStart.current = null;
+
+    if (distance > 30) {
+      setOpenedId(null);
+      return;
+    }
 
     if (distance < -80) {
       setOpenedId(babyEvent.id);
@@ -348,7 +328,19 @@ export function EventList({ events, onDelete, onEdit }: EventListProps) {
         <div>
           <h2>최근 기록</h2>
         </div>
+        {available.size > 1 ? (
+          <label className={selected ? "record-filter active" : "record-filter"}>
+            <span aria-hidden="true">{activities.find(item => item.icon === selected)?.label ?? "전체"}</span>
+            <select aria-label="기록 종류 필터" value={selected} onChange={e => setFilter(e.target.value)}>
+              <option value="">전체</option>
+              {activities.filter(item => available.has(item.icon)).map(item => (
+                <option key={item.icon} value={item.icon}>{item.label}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </div>
+      {!events.length ? <p className="empty-copy">아직 기록이 없어요.</p> : null}
       <div className="event-list timeline-list">
         {visibleGroups.map((group) => (
           <section className="event-date-group" key={group.dateKey}>
@@ -360,6 +352,7 @@ export function EventList({ events, onDelete, onEdit }: EventListProps) {
               {group.events.map((event) => (
                 <div className="event-swipe" key={event.id}>
                   <button
+                    hidden={openedId !== event.id}
                     className="event-delete-button"
                     type="button"
                     onClick={() => void handleDelete(event)}
@@ -367,13 +360,20 @@ export function EventList({ events, onDelete, onEdit }: EventListProps) {
                     삭제
                   </button>
                   <article
-                    className={`event-row ${event.eventType === "meal" ? "event-row-meal" : ""} ${openedId === event.id ? "delete-open" : ""}`}
+                    className={`event-row ${event.eventType} ${event.eventType === "meal" ? "event-row-meal" : ""} ${openedId === event.id ? "delete-open" : ""}`}
+                    role="button" tabIndex={0}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onEdit(event); }
+                      if (e.key === "Delete") setOpenedId(event.id);
+                      if (e.key === "Escape") setOpenedId(null);
+                    }}
+                    onPointerCancel={() => { dragStart.current = null; }}
                     onPointerDown={(pointerEvent) => handlePointerDown(pointerEvent, event)}
                     onPointerUp={(pointerEvent) => handlePointerUp(pointerEvent, event)}
                   >
                     <time>{formatTime(event.occurredAt)}</time>
                     <div className={`event-chip ${event.eventType}`}>
-                      <img alt={eventLabel(event)} src={eventIcon(event)} />
+                      <img alt="" src={eventIcon(event)} />
                     </div>
                     <div className="event-copy">
                       <strong>{eventLabel(event)}</strong>
@@ -383,7 +383,7 @@ export function EventList({ events, onDelete, onEdit }: EventListProps) {
                     {event.eventType === "meal" ? <strong className="event-meal-amount">{eventDetail(event)}</strong> : null}
                     {event.eventType === "meal" ? (
                       <>
-                        <MealToppingChips ids={event.mealToppings ?? []} maxVisible={3} minVisible={3} singleLine />
+                        <MealToppingChips ids={event.mealToppings ?? []} maxVisible={3} singleLine />
                         {event.note?.trim() ? <small className="event-meal-note">{event.note.trim()}</small> : null}
                       </>
                     ) : null}
@@ -398,7 +398,6 @@ export function EventList({ events, onDelete, onEdit }: EventListProps) {
             이전 7일 기록 불러오는 중
           </div>
         ) : null}
-        {events.length === 0 ? <p className="empty-copy">아직 기록이 없습니다.</p> : null}
       </div>
     </section>
   );

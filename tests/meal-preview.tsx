@@ -20,7 +20,7 @@ function Preview() {
   };
   return <div className="app-shell"><div className="page-frame">
     <nav className="choice-grid"><button onClick={() => { setEditing(null); setInitialType("meal"); setView("input"); }}>입력 확인</button><button onClick={() => setView("records")}>기록 확인</button><button onClick={() => setView("home")}>빈 홈 확인</button></nav>
-    {view === "input" ? <EventInputScreen baby={baby} events={events} editingEvent={editing} initialEventType={initialType} hideAds onSubmit={save} onUpdateEvent={save} /> : null}
+    {view === "input" ? <EventInputScreen baby={baby} events={events} editingEvent={editing} initialEventType={initialType} onSubmit={save} onUpdateEvent={save} /> : null}
     {view === "records" ? <EventList events={events} onEdit={(event) => { setEditing(event); setView("input"); }} onDelete={async (event) => setEvents((current) => current.filter((item) => item.id !== event.id))} /> : null}
     {view === "home" ? <SummaryCards baby={baby} events={events} summary={buildSummary(events)} previewEmptyIntake feedIntervalMinutes={180} onFeedIntervalChange={() => {}} onQuickAdd={(type) => {setEditing(null); setInitialType(type); setView("input");}} onWakeSleep={() => {}} onEndPlay={() => {}} /> : null}
   </div></div>;

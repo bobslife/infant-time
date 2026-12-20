@@ -14,11 +14,32 @@ try {
   const { buildSummary } = await server.ssrLoadModule('/src/features/events/useEvents.ts');
   const { SummaryCards } = await server.ssrLoadModule('/src/components/SummaryCards.tsx');
   const { EventList } = await server.ssrLoadModule('/src/components/EventList.tsx');
-  const { MealToppingChips } = await server.ssrLoadModule('/src/components/MealToppingChips.tsx');
-  assert.equal(catalog.getStageToppings('early').length, 8);
-  assert.equal(catalog.getStageToppings('middle').length, 12);
-  assert.equal(catalog.getStageToppings('late').length, 16);
-  for (const topping of catalog.mealToppings) assert.ok(existsSync(`public/icons/toppings/${topping.id}.svg`));
+  const { MealToppingChips, MealToppingPicker } = await server.ssrLoadModule('/src/components/MealToppingChips.tsx');
+  assert.equal(catalog.getStageToppings('early').length, 11);
+  assert.equal(catalog.getStageToppings('middle').length, 25);
+  assert.equal(catalog.getStageToppings('late').length, 36);
+  for (const topping of catalog.mealToppings) {
+    assert.equal(catalog.createCustomToppingId(topping.label), topping.id);
+    assert.ok(existsSync(`public${catalog.getToppingIconPath(topping)}`));
+  }
+  for (const editing of [false, true]) {
+    const picker = renderToStaticMarkup(React.createElement(MealToppingPicker, {
+      editing, selectedToppings: editing ? ['rice'] : [], previousToppings: ['rice'],
+      setSelectedToppings() {}, customToppingName: '', setCustomToppingName() {},
+    }));
+    assert.ok(!picker.includes('meal-stage-tabs'));
+    assert.ok(!picker.includes('전체 재료 보기'));
+    assert.ok(!picker.includes('단계별 재료 보기'));
+    assert.ok(picker.includes('aria-expanded="true" aria-controls="meal-topping-catalog"'));
+    for (const topping of catalog.mealToppings) {
+      assert.ok(picker.includes('src="' + catalog.getToppingIconPath(topping) + '"'), topping.label);
+    }
+    assert.equal((picker.match(/aria-pressed="(?:true|false)"/g) ?? []).length, catalog.mealToppings.length);
+    assert.ok(picker.includes('직접 추가'));
+    if (editing) assert.ok(picker.includes('선택한 조합 · 1개'));
+    else assert.ok(picker.includes('직전 재료 불러오기'));
+  }
+  assert.equal(catalog.createCustomToppingId('적재'), 'custom:적채');
   catalog.rememberMealStage('baby-a', 'middle');
   assert.equal(catalog.getRememberedMealStage('baby-a', []), 'middle');
   assert.equal(catalog.getRememberedMealStage('baby-a', [{ babyId:'baby-a', mealStage:'late', occurredAt:'2026-09-20T10:00:00' }]), 'late');
@@ -30,8 +51,12 @@ try {
   assert.throws(() => catalog.createCustomToppingId('   '));
   assert.throws(() => catalog.createCustomToppingId('가'.repeat(31)));
   assert.equal(catalog.getMealCombination(['rice', 'custom:비트']), '쌀 · 비트');
-  const customChip = renderToStaticMarkup(React.createElement(MealToppingChips, { ids:['custom:비트'] }));
-  assert.ok(customChip.includes('비트'));
+  const promotedChips = renderToStaticMarkup(React.createElement(MealToppingChips, { ids:['custom:비트', 'custom:적재'] }));
+  assert.ok(promotedChips.includes('/icons/toppings/beet.svg'));
+  assert.ok(promotedChips.includes('/icons/toppings/red-cabbage.svg'));
+  assert.ok(promotedChips.includes('적채'));
+  const customChip = renderToStaticMarkup(React.createElement(MealToppingChips, { ids:['custom:연근'] }));
+  assert.ok(customChip.includes('연근'));
   assert.ok(!customChip.includes('custom:'));
   assert.ok(!customChip.includes('<img'));
   const compactChips = renderToStaticMarkup(React.createElement(MealToppingChips, { ids:['rice','beef','zucchini','potato','carrot'], maxVisible:3 }));
@@ -56,6 +81,12 @@ try {
   assert.deepEqual(written.meal_toppings, ['rice','beef']);
   assert.equal(written.meal_stage, 'early');
   assert.deepEqual(stored.mealToppings, ['rice','beef']);
+  const unstaged = await local.createLocalEvent({ ...input, mealStage:null, mealToppings:['rice','onion'] });
+  assert.equal(unstaged.mealStage, null);
+  assert.deepEqual(unstaged.mealToppings, ['rice','onion']);
+  const unstagedRemote = await remote.createSupabaseEvent(client, 'test-user', { ...input, mealStage:null, mealToppings:['rice','onion'] });
+  assert.equal(written.meal_stage, null);
+  assert.deepEqual(unstagedRemote.mealToppings, ['rice','onion']);
   const customLocal = await local.createLocalEvent({ ...input, mealToppings:['rice','custom:비트'] });
   assert.deepEqual((await local.listLocalEvents('baby-a')).find(item => item.id === customLocal.id).mealToppings, ['rice','custom:비트']);
   const customRemote = await remote.createSupabaseEvent(client, 'test-user', { ...input, mealToppings:['rice','custom:비트'] });
@@ -96,5 +127,5 @@ try {
   assert.ok(normal.includes('마지막 이유식'));
   assert.ok(normal.includes('다음 수유 예측'));
   assert.equal(before.todayMealCount, 1); // Preview did not mutate the real summary.
-  console.log('PASS: stages, latest-event preference, icons, compact toppings, meal title, local create/update, remote serialization, legacy display, midnight reset, preview and restore');
+  console.log('PASS: full catalog, legacy stages, icons, compact toppings, meal title, local create/update, remote serialization, legacy display, midnight reset, preview and restore');
 } finally { globalThis.window = originalWindow; await server.close(); }

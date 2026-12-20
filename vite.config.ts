@@ -5,6 +5,7 @@ export default defineConfig(() => {
   return {
     envPrefix: ["VITE_", "NEXT_PUBLIC_"],
     plugins: [react()],
+    optimizeDeps: { entries: ["index.html", "tests/*.html"] },
     server: {
       host: "127.0.0.1",
       port: 3000,
@@ -20,10 +21,6 @@ export default defineConfig(() => {
 
             if (id.includes("@supabase")) {
               return "vendor-supabase";
-            }
-
-            if (id.includes("recharts") || id.includes("d3-") || id.includes("victory-vendor")) {
-              return "vendor-charts";
             }
 
             if (id.includes("@capacitor")) {

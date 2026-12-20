@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" id="Layer_1" data-name="Layer 1" viewBox="0 0 24 24">
-  <path d="M17,6v1H7v-1c0-1.103,.897-2,2-2h1.266c-.168-.869-.266-1.638-.266-2,0-1.105,.895-2,2-2s2,.895,2,2c0,.362-.097,1.131-.266,2h1.266c1.103,0,2,.897,2,2Zm.887,3.44l-.385-.44H6.498l-.385,.44c-.667,.762-1.184,1.63-1.542,2.56h3.429v2h-3.925c-.044,.352-.075,.706-.075,1.063v.937h4v2H4v2h4v2H4v2H20V15.063c0-2.069-.75-4.066-2.113-5.623Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#326bbe" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+  <path fill="#edf6ff" d="M8 8V6l2-1V3.8a2 2 0 0 1 4 0V5l2 1v2"/><path fill="#b9dafe" d="M8 10.5 6.7 13v6a2.5 2.5 0 0 0 2.5 2.5h5.6a2.5 2.5 0 0 0 2.5-2.5v-6L16 10.5Z"/><path fill="none" d="M7 14h3m-3 3.3h2"/><path fill="#fff" d="M7 7.2h10v3.2H7z"/>
 </svg>
