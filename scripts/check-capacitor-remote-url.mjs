@@ -1,21 +1,22 @@
 import { readFileSync } from "node:fs";
 
+const root = new URL("../", import.meta.url);
 const expectedUrl = "https://infant-time.vercel.app";
 
 const checks = [
   {
-    path: "capacitor.config.ts",
+    path: "apps/ios/capacitor.config.ts",
     readUrl() {
-      const source = readFileSync(this.path, "utf8");
+      const source = readFileSync(new URL(this.path, root), "utf8");
       return source.includes(`?? "${expectedUrl}"`) || source.includes(`?? '${expectedUrl}'`)
         ? expectedUrl
         : null;
     },
   },
   {
-    path: "ios/App/App/capacitor.config.json",
+    path: "apps/ios/native/App/App/capacitor.config.json",
     readUrl() {
-      return JSON.parse(readFileSync(this.path, "utf8")).server?.url ?? null;
+      return JSON.parse(readFileSync(new URL(this.path, root), "utf8")).server?.url ?? null;
     },
   },
 ];

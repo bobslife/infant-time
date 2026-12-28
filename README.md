@@ -1,5 +1,19 @@
 # infant-time
 
+## 개발과 배포
+
+저장소 루트에서 Node.js 22.12 이상과 npm으로 `npm ci`를 실행합니다. 개발 환경 변수는 루트의 `.env.local`에서 읽습니다. 웹 개발 서버는 `npm run dev`로 시작합니다.
+
+| 작업 | 웹 | iOS |
+| --- | --- | --- |
+| 작업 폴더 | `apps/web` | `apps/ios` |
+| 독립 빌드 | `npm run build:web` | `npm run build:ios` |
+| 버전 변경 예시 | `npm run version:web -- patch` | `npm run version:ios -- 1.0.11 1` |
+| 배포 준비 | `npm run preview` | `npm run archive:ios` 후 `npm run check:ios` |
+| 운영 배포 또는 업로드 | `npm run deploy:web` | `npm run deploy:ios` |
+
+공통 검증에는 `npm run build`와 `npm test`를 사용합니다. [모노레포 운영 가이드](docs/monorepo.md)에 빌드 범위, 실기기 실행, 버전과 배포 절차를 정리했습니다.
+
 ## 프로젝트 개요
 
 `infant-time`은 신생아의 수유 시간과 배변 시간(대변)을 간편하게 기록하고, 누적 데이터를 바탕으로 요약과 분석 정보를 제공하는 아이폰 중심의 단일 페이지 서비스입니다.
@@ -201,7 +215,7 @@ VITE_SPONSOR_URL=https://example.org/campaign
 
 ## AdMob app-ads.txt 설정
 
-- 파일 위치: `public/app-ads.txt`
+- 파일 위치: `apps/web/public/app-ads.txt`
 - 공개 URL: `https://infant-time.vercel.app/app-ads.txt`
 - AdMob Publisher ID: `pub-7377226666674587`
 - 배포 후 AdMob에서 `업데이트 확인`을 다시 실행해야 할 수 있습니다.

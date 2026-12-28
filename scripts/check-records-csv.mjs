@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'vite';
+import { testServer } from "./test-server.mjs";
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
+const server = await testServer();
 try {
-  const { buildRecordsCsv } = await server.ssrLoadModule('/src/features/exports/recordsCsv.ts');
+  const { buildRecordsCsv } = await server.ssrLoadModule('/apps/web/src/features/exports/recordsCsv.ts');
   const csv = buildRecordsCsv('아기, "이름"', [
     { eventType: 'meal', occurredAt: '2026-11-08T14:20:00Z', mealName: '두부죽', mealAmountG: 0,
       mealToppings: ['rice', 'custom:비트'], note: '반응, "좋음"\n둘째 줄' },

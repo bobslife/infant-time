@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createClient } from '@supabase/supabase-js';
-import { createServer } from 'vite';
+import { testServer } from "./test-server.mjs";
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
+const server = await testServer();
 try {
-  const { listSupabaseEvents, listSupabaseGrowthRecords } = await server.ssrLoadModule('/src/lib/storage/supabaseRepository.ts');
+  const { listSupabaseEvents, listSupabaseGrowthRecords } = await server.ssrLoadModule('/packages/supabase/supabaseRepository.ts');
   const rows = Array.from({ length: 1235 }, (_, index) => ({
     id: `00000000-0000-4000-8000-${String(1235 - index).padStart(12, '0')}`,
     occurred_at: index < 800 ? '2026-11-08T09:00:00+00:00' : '2026-11-07T10:00:00+00:00',

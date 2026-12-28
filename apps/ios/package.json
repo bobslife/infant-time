@@ -1,0 +1,33 @@
+{
+  "name": "@infant-time/ios",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "tsc --noEmit && node build-widget.mjs",
+    "sync": "npm run assets && cap sync ios",
+    "sync:remote": "CAP_SERVER_URL=https://infant-time.vercel.app npm run sync && npm run check:remote",
+    "check:remote": "node ../../scripts/check-capacitor-remote-url.mjs",
+    "build": "npm run sync:remote && xcodebuild -project native/App/App.xcodeproj -scheme App -configuration Debug -destination \"generic/platform=iOS\" CODE_SIGNING_ALLOWED=NO build",
+    "archive": "npm run sync:remote && xcodebuild -project native/App/App.xcodeproj -scheme App -configuration Release -destination \"generic/platform=iOS\" -archivePath build/App.xcarchive archive",
+    "deploy": "xcodebuild -exportArchive -archivePath build/App.xcarchive -exportPath build/export -exportOptionsPlist Upload.plist -allowProvisioningUpdates",
+    "open": "cap open ios",
+    "run": "npm run sync:remote && cap run ios --no-sync",
+    "check:archive": "node check-archive.mjs",
+    "predeploy": "npm run check:archive"
+  },
+  "dependencies": {
+    "@capacitor-community/admob": "^8.0.0",
+    "@capacitor/app": "^8.1.0",
+    "@capacitor/core": "^8.3.1",
+    "@capacitor/ios": "^8.3.1",
+    "@capacitor/push-notifications": "^8.0.4",
+    "@infant-time/shared": "*",
+    "@infant-time/widget": "*"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.3.1",
+    "@types/node": "^25.6.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12"
+  }
+}

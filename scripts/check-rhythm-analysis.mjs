@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createServer } from 'vite';
+import { testServer } from "./test-server.mjs";
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
+const server = await testServer();
 try {
-  const { RhythmAnalysisCards } = await server.ssrLoadModule('/src/components/RhythmAnalysisCards.tsx');
+  const { RhythmAnalysisCards } = await server.ssrLoadModule('/apps/web/src/components/RhythmAnalysisCards.tsx');
   const now = new Date();
   const at = (hour, minute = 0) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute).toISOString();
   let id = 0;
@@ -84,7 +84,7 @@ try {
   assert.equal((html.match(/rhythm-trend-day/g) ?? []).length, 28);
   for (const className of ['rhythm-series-bottle','rhythm-series-breast','rhythm-series-meal','rhythm-series-sleep']) assert.ok(html.includes(className), className);
 
-  const appSource = readFileSync('src/App.tsx', 'utf8');
+  const appSource = readFileSync('apps/web/src/App.tsx', 'utf8');
   assert.ok(appSource.indexOf('label: "홈"') < appSource.indexOf('label: "리듬"'));
   assert.ok(appSource.indexOf('label: "리듬"') < appSource.indexOf('label: "성장"'));
   assert.ok(appSource.indexOf('label: "성장"') < appSource.indexOf('label: "프로필"'));

@@ -5,7 +5,7 @@ import { setImmediate } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
-const source = readFileSync('src/components/ads/NativeAdMobBanner.tsx', 'utf8');
+const source = readFileSync('apps/web/src/components/ads/NativeAdMobBanner.tsx', 'utf8');
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 });

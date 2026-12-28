@@ -2,25 +2,25 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createServer } from 'vite';
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
+import { testServer } from "./test-server.mjs";
+const server = await testServer();
 const storage = new Map();
 const originalWindow = globalThis.window;
 globalThis.window = { localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) } };
 try {
-  const catalog = await server.ssrLoadModule('/src/features/meals/toppings.ts');
-  const local = await server.ssrLoadModule('/src/lib/storage/localRepository.ts');
-  const remote = await server.ssrLoadModule('/src/lib/storage/supabaseRepository.ts');
-  const { buildSummary } = await server.ssrLoadModule('/src/features/events/useEvents.ts');
-  const { SummaryCards } = await server.ssrLoadModule('/src/components/SummaryCards.tsx');
-  const { EventList } = await server.ssrLoadModule('/src/components/EventList.tsx');
-  const { MealToppingChips, MealToppingPicker } = await server.ssrLoadModule('/src/components/MealToppingChips.tsx');
+  const catalog = await server.ssrLoadModule('/apps/web/src/features/meals/toppings.ts');
+  const local = await server.ssrLoadModule('/packages/core/localRepository.ts');
+  const remote = await server.ssrLoadModule('/packages/supabase/supabaseRepository.ts');
+  const { buildSummary } = await server.ssrLoadModule('/packages/core/summary.ts');
+  const { SummaryCards } = await server.ssrLoadModule('/apps/web/src/components/SummaryCards.tsx');
+  const { EventList } = await server.ssrLoadModule('/apps/web/src/components/EventList.tsx');
+  const { MealToppingChips, MealToppingPicker } = await server.ssrLoadModule('/apps/web/src/components/MealToppingChips.tsx');
   assert.equal(catalog.getStageToppings('early').length, 11);
   assert.equal(catalog.getStageToppings('middle').length, 25);
   assert.equal(catalog.getStageToppings('late').length, 36);
   for (const topping of catalog.mealToppings) {
     assert.equal(catalog.createCustomToppingId(topping.label), topping.id);
-    assert.ok(existsSync(`public${catalog.getToppingIconPath(topping)}`));
+    assert.ok(existsSync(`apps/web/public${catalog.getToppingIconPath(topping)}`));
   }
   for (const editing of [false, true]) {
     const picker = renderToStaticMarkup(React.createElement(MealToppingPicker, {

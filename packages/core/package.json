@@ -1,0 +1,11 @@
+{
+  "name": "@infant-time/core",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./*.ts"
+  },
+  "dependencies": {
+    "@infant-time/shared": "*"
+  }
+}

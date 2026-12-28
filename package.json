@@ -1,35 +1,32 @@
 {
   "name": "infant-time",
   "private": true,
-  "version": "1.0.8",
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "test": "node --test --test-concurrency=1 scripts/check-admob.mjs scripts/check-event-pagination.mjs scripts/check-meal-toppings.mjs scripts/check-mixed-intake.mjs scripts/check-ongoing-sleep.mjs scripts/check-records-csv.mjs scripts/check-rhythm-analysis.mjs scripts/check-widget.mjs",
-    "build": "tsc -b && vite build && node scripts/build-widget.mjs",
-    "preview": "vite preview",
-    "cap:sync": "CAPACITOR=1 npm run build && cap sync",
-    "cap:sync:remote": "CAPACITOR=1 npm run build && CAP_SERVER_URL=https://infant-time.vercel.app cap sync",
-    "cap:check:remote": "node scripts/check-capacitor-remote-url.mjs",
-    "cap:add:ios": "cap add ios",
-    "cap:open:ios": "cap open ios",
-    "cap:run:ios": "cap run ios"
-  },
-  "dependencies": {
-    "@capacitor-community/admob": "^8.0.0",
-    "@capacitor/app": "^8.1.0",
-    "@capacitor/cli": "^8.3.1",
-    "@capacitor/core": "^8.3.1",
-    "@capacitor/ios": "^8.3.1",
-    "@capacitor/push-notifications": "^8.0.4",
-    "@supabase/supabase-js": "^2.57.4",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "dev": "npm run dev -w @infant-time/web",
+    "preview": "npm run preview -w @infant-time/web",
+    "build": "npm run build:web && npm run build:widget",
+    "build:web": "npm run build -w @infant-time/web",
+    "build:widget": "npm run assets -w @infant-time/ios",
+    "build:ios": "npm run build -w @infant-time/ios",
+    "deploy:web": "npx vercel --prod",
+    "archive:ios": "npm run archive -w @infant-time/ios",
+    "deploy:ios": "npm run deploy -w @infant-time/ios",
+    "test": "node --test --test-concurrency=1 scripts/check-admob.mjs scripts/check-event-pagination.mjs scripts/check-meal-toppings.mjs scripts/check-mixed-intake.mjs scripts/check-ongoing-sleep.mjs scripts/check-records-csv.mjs scripts/check-rhythm-analysis.mjs scripts/check-widget.mjs scripts/check-workspaces.mjs",
+    "cap:sync": "npm run sync -w @infant-time/ios",
+    "cap:sync:remote": "npm run sync:remote -w @infant-time/ios",
+    "cap:check:remote": "npm run check:remote -w @infant-time/ios",
+    "cap:open:ios": "npm run open -w @infant-time/ios",
+    "cap:run:ios": "npm run run -w @infant-time/ios",
+    "version:web": "npm version --workspace @infant-time/web --no-git-tag-version",
+    "version:ios": "node scripts/ios-version.mjs",
+    "check:ios": "npm run check:archive -w @infant-time/ios"
   },
   "devDependencies": {
-    "@types/react": "^19.2.2",
-    "@types/react-dom": "^19.2.2",
-    "@vitejs/plugin-react": "^5.1.0",
     "typescript": "^5.9.3",
     "vite": "^7.1.12"
   }

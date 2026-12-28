@@ -1,0 +1,14 @@
+{
+  "name": "@infant-time/widget",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./*.ts"
+  },
+  "dependencies": {
+    "@infant-time/core": "*",
+    "@infant-time/shared": "*",
+    "@infant-time/supabase": "*",
+    "@capacitor/core": "^8.3.1"
+  }
+}

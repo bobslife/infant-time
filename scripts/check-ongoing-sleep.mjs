@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { createServer } from "vite";
+import { testServer } from "./test-server.mjs";
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom" });
+const server = await testServer();
 const storage = new Map();
 const originalWindow = globalThis.window;
 globalThis.window = { localStorage: {
@@ -10,9 +10,9 @@ globalThis.window = { localStorage: {
 } };
 try {
   const { buildSummary, buildDailySummary, splitSleepInputByLocalMidnight } =
-    await server.ssrLoadModule("/src/features/events/useEvents.ts");
-  const local = await server.ssrLoadModule("/src/lib/storage/localRepository.ts");
-  const remote = await server.ssrLoadModule("/src/lib/storage/supabaseRepository.ts");
+    await server.ssrLoadModule("/packages/core/summary.ts");
+  const local = await server.ssrLoadModule("/packages/core/localRepository.ts");
+  const remote = await server.ssrLoadModule("/packages/supabase/supabaseRepository.ts");
   const babyId = "sleep-test";
   const original = await local.createLocalEvent({
     babyId, eventType: "sleep", occurredAt: "2024-03-02T00:05", note: "밤잠",

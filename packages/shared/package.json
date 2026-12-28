@@ -1,0 +1,9 @@
+{
+  "name": "@infant-time/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./*.ts"
+  },
+  "dependencies": {}
+}

@@ -1,13 +1,13 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import assert from 'node:assert/strict';
-import { createServer } from 'vite';
+import { testServer } from "./test-server.mjs";
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
+const server = await testServer();
 try {
-  const { SummaryCards } = await server.ssrLoadModule('/src/components/SummaryCards.tsx');
-  const { buildDailySummary, buildSummary } = await server.ssrLoadModule('/src/features/events/useEvents.ts');
+  const { SummaryCards } = await server.ssrLoadModule('/apps/web/src/components/SummaryCards.tsx');
+  const { buildDailySummary, buildSummary } = await server.ssrLoadModule('/packages/core/summary.ts');
   const noop = () => {};
   const date = '2026-09-18';
   let id = 0;
@@ -33,19 +33,19 @@ try {
   for (const gender of ["boy", "girl"]) {
     const path = "/images/default-profile-" + gender + ".png";
     assert.ok(home([bottle], gender).includes(`class="status-next" data-gender="${gender}"`));
-    assert.ok(existsSync("public" + path));
+    assert.ok(existsSync("apps/web/public" + path));
     assert.ok(home([], gender).includes('src="' + path + '"'));
   }
-  const { activities } = await server.ssrLoadModule("/src/features/events/activities.ts");
+  const { activities } = await server.ssrLoadModule("/apps/web/src/features/events/activities.ts");
   assert.equal(activities.length, 10);
   assert.equal(new Set(activities.map(item => item.icon)).size, 10);
   const icons = new Set(activities.map(item => item.icon + ".svg"));
   for (const name of ["pee", "poo", "home", "pattern", "grow-up", "profile", "switch", "boy", "girl"]) {
     icons.add(name + ".svg");
   }
-  assert.deepEqual(readdirSync("public/icons").filter(name => name.endsWith(".svg")).sort(), [...icons].sort());
-  for (const asset of JSON.parse(readFileSync("public/manifest.json", "utf8")).icons) {
-    assert.ok(existsSync("public" + asset.src), asset.src);
+  assert.deepEqual(readdirSync("apps/web/public/icons").filter(name => name.endsWith(".svg")).sort(), [...icons].sort());
+  for (const asset of JSON.parse(readFileSync("apps/web/public/manifest.json", "utf8")).icons) {
+    assert.ok(existsSync("apps/web/public" + asset.src), asset.src);
   }
   const quickIcons = html => [...html.matchAll(/src="\/icons\/([a-z-]+)\.svg"/g)].map(match => match[1]);
   assert.deepEqual(quickIcons(mixedHome), activities.map(item => item.icon));
@@ -64,7 +64,7 @@ try {
   assert.ok(!mixedHome.includes('소고기 채소죽'));
   assert.ok(!mixedHome.includes('쌀'));
   assert.ok(!mixedHome.includes('소고기'));
-  const { EventList } = await server.ssrLoadModule('/src/components/EventList.tsx');
+  const { EventList } = await server.ssrLoadModule('/apps/web/src/components/EventList.tsx');
   const recent = (events) => renderToStaticMarkup(React.createElement(EventList, { events, onEdit: noop, onDelete: noop }));
   const heading = (html) => html.match(/class="event-date-heading">(.*?)<\/div>/s)?.[1] ?? '';
   assert.ok(recent([bottle, meal]).includes("기록 종류 필터"));

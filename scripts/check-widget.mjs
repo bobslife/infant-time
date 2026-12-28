@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
-import { createServer } from "vite";
+import { testServer } from "./test-server.mjs";
 
 process.env.VITE_SUPABASE_URL = "";
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom" });
+const server = await testServer();
 const storage = new Map([["infant-time-events", "[]"]]);
 globalThis.window = { localStorage: {
   getItem: key => storage.get(key) ?? null,
   setItem: (key, value) => storage.set(key, value),
 } };
 try {
-  const local = await server.ssrLoadModule("/src/lib/storage/localRepository.ts");
-  const { runWidgetAction } = await server.ssrLoadModule("/src/lib/widget/widgetAction.ts");
+  const local = await server.ssrLoadModule("/packages/core/localRepository.ts");
+  const { runWidgetAction } = await server.ssrLoadModule("/packages/widget/widgetAction.ts");
   const baby = await local.createLocalBaby({ name: "테스트", birthDate: "2026-01-01" });
   const refresh = { action: "refresh", babyId: baby.id, feedIntervalMinutes: 180 };
   const initial = await runWidgetAction(refresh);

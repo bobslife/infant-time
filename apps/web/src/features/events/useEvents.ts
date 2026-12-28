@@ -1,0 +1,687 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { buildSummary, splitSleepInputByLocalMidnight } from "@infant-time/core/summary";
+import { getSupabaseClient } from "@infant-time/supabase/client";
+import {
+  createLocalBaby,
+  createLocalEvent,
+  deleteLocalEvent,
+  deleteLocalAccount,
+  getSelectedLocalBabyId,
+  joinLocalBaby,
+  listLocalBabies,
+  listLocalEvents,
+  localUser,
+  setSelectedLocalBabyId,
+  updateLocalBaby,
+  updateLocalEvent,
+} from "@infant-time/core/localRepository";
+import {
+  createSupabaseBaby,
+  createSupabaseEvent,
+  deleteSupabaseEvent,
+  deleteSupabaseAccount,
+  ensureProfile,
+  joinSupabaseBaby,
+  listSupabaseBabies,
+  listSupabaseEvents,
+  mapSupabaseUser,
+  updateSupabaseBaby,
+  updateSupabaseEvent,
+} from "@infant-time/supabase/supabaseRepository";
+
+import {
+  AppUser,
+  BabyEvent,
+  BabyProfile,
+  CreateBabyInput,
+  CreateEventInput,
+  JoinBabyInput,
+  SignInInput,
+  SignUpInput,
+  UpdateEventInput,
+  UpdateBabyInput,
+} from "@infant-time/shared/types";
+
+const ensuredProfileUserIds = new Set<string>();
+
+function sortDescending(events: BabyEvent[]) {
+  return [...events].sort(
+    (left, right) =>
+      new Date(right.occurredAt).getTime() - new Date(left.occurredAt).getTime(),
+  );
+}
+
+function mergeEvents(current: BabyEvent[], changed: BabyEvent[]) {
+  const changedIds = new Set(changed.map((event) => event.id));
+  return sortDescending([...changed, ...current.filter((event) => !changedIds.has(event.id))]);
+}
+
+function removeEventId(input: CreateEventInput | UpdateEventInput): CreateEventInput {
+  const { id: _id, expectedSleepStart: _expected, ...createInput } = input as UpdateEventInput;
+  return createInput;
+}
+
+export function useEvents() {
+  const client = useMemo(() => getSupabaseClient(), []);
+  const [user, setUser] = useState<AppUser | null>(null);
+  const [babies, setBabies] = useState<BabyProfile[]>([]);
+  const [baby, setBaby] = useState<BabyProfile | null>(null);
+  const [events, setEvents] = useState<BabyEvent[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const loadForUserPromiseRef = useRef<Promise<void> | null>(null);
+  const loadForUserKeyRef = useRef<string | null>(null);
+  const loadedVisibleUserIdRef = useRef<string | null>(null);
+  const eventRevision = useRef(0);
+  const commitEvents = useCallback((update: SetStateAction<BabyEvent[]>) => {
+    eventRevision.current += 1;
+    setEvents(update);
+  }, []);
+
+  const selectedBabyStorageKey = useCallback(
+    (userId: string) => `infant-time-selected-baby-${userId}`,
+    [],
+  );
+
+  const loadEventsForBaby = useCallback(
+    async (nextUser: AppUser, nextBaby: BabyProfile) => {
+      const nextEvents =
+        client && !nextUser.isLocal
+          ? await listSupabaseEvents(client, nextBaby.id)
+          : await listLocalEvents(nextBaby.id);
+
+      // Keep the original start editable until wake-up. Only completed sleeps are split.
+      setBaby(nextBaby);
+      commitEvents(nextEvents);
+    },
+    [client, commitEvents],
+  );
+
+  const loadForUser = useCallback(
+    async (nextUser: AppUser, options?: { silent?: boolean }) => {
+      const loadKey = `${nextUser.id}:${options?.silent ? "silent" : "visible"}`;
+      if (loadForUserKeyRef.current === loadKey && loadForUserPromiseRef.current) {
+        return loadForUserPromiseRef.current;
+      }
+
+      const loadPromise = (async () => {
+        if (!options?.silent && loadedVisibleUserIdRef.current === nextUser.id) {
+          return;
+        }
+
+        if (!options?.silent) {
+          setIsLoading(true);
+        }
+
+        setErrorMessage(null);
+
+        try {
+          if (client && !nextUser.isLocal) {
+            if (!ensuredProfileUserIds.has(nextUser.id)) {
+              await ensureProfile(client, nextUser);
+              ensuredProfileUserIds.add(nextUser.id);
+            }
+
+            const nextBabies = await listSupabaseBabies(client, nextUser.id);
+            const savedBabyId = window.localStorage.getItem(selectedBabyStorageKey(nextUser.id));
+            const nextBaby =
+              nextBabies.find((item) => item.id === savedBabyId) ?? nextBabies[0] ?? null;
+
+            setBabies(nextBabies);
+            if (nextBaby) {
+              setBaby(nextBaby);
+              commitEvents([]);
+              await loadEventsForBaby(nextUser, nextBaby);
+            } else {
+              setBaby(null);
+              commitEvents([]);
+            }
+            if (!options?.silent) {
+              loadedVisibleUserIdRef.current = nextUser.id;
+            }
+            return;
+          }
+
+          const nextBabies = await listLocalBabies();
+          const savedBabyId = await getSelectedLocalBabyId();
+          const nextBaby = nextBabies.find((item) => item.id === savedBabyId) ?? nextBabies[0] ?? null;
+
+          setBabies(nextBabies);
+          if (nextBaby) {
+            setBaby(nextBaby);
+            commitEvents([]);
+            await loadEventsForBaby(nextUser, nextBaby);
+          } else {
+            setBaby(null);
+            commitEvents([]);
+          }
+          if (!options?.silent) {
+            loadedVisibleUserIdRef.current = nextUser.id;
+          }
+        } catch (error) {
+          setErrorMessage(error instanceof Error ? error.message : "데이터를 불러오지 못했습니다.");
+        } finally {
+          if (!options?.silent) {
+            setIsLoading(false);
+          }
+        }
+      })();
+
+      loadForUserKeyRef.current = loadKey;
+      loadForUserPromiseRef.current = loadPromise;
+
+      try {
+        await loadPromise;
+      } finally {
+        if (loadForUserPromiseRef.current === loadPromise) {
+          loadForUserPromiseRef.current = null;
+          loadForUserKeyRef.current = null;
+        }
+      }
+    },
+    [client, commitEvents, loadEventsForBaby, selectedBabyStorageKey],
+  );
+
+  useEffect(() => {
+    if (!client) {
+      setIsLoading(false);
+      return;
+    }
+
+    let mounted = true;
+
+    client.auth.getSession().then(({ data }) => {
+      if (!mounted) {
+        return;
+      }
+
+      const sessionUser = data.session?.user;
+      if (!sessionUser) {
+        setIsLoading(false);
+        return;
+      }
+
+      const nextUser = mapSupabaseUser(sessionUser);
+      setUser(nextUser);
+      void loadForUser(nextUser);
+    });
+
+    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
+      const sessionUser = session?.user;
+
+      if (!sessionUser) {
+        loadedVisibleUserIdRef.current = null;
+        setUser(null);
+        setBabies([]);
+        setBaby(null);
+        commitEvents([]);
+        setIsLoading(false);
+        return;
+      }
+
+      const nextUser = mapSupabaseUser(sessionUser);
+      setUser(nextUser);
+      void loadForUser(nextUser);
+    });
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [client, commitEvents, loadForUser]);
+
+  const syncedBabyId = baby?.id;
+  const syncedUserId = user?.isLocal ? null : user?.id;
+  useEffect(() => {
+    if (!client || !syncedBabyId || !syncedUserId) return;
+
+    const remote = client;
+    const babyId = syncedBabyId;
+    const selectionKey = selectedBabyStorageKey(syncedUserId);
+    let active = true;
+    let pending = false;
+    let refreshing = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    function scheduleRefresh() {
+      if (!active) return;
+      pending = true;
+      if (!refreshing && timer === undefined) {
+        timer = setTimeout(() => void refresh(), 150);
+      }
+    }
+
+    async function refresh() {
+      timer = undefined;
+      if (!active) return;
+      pending = false;
+      refreshing = true;
+      const revision = eventRevision.current;
+      try {
+        const fresh = await listSupabaseEvents(remote, babyId);
+        const selectedId = window.localStorage.getItem(selectionKey);
+        if (active && (!selectedId || selectedId === babyId)) {
+          if (revision === eventRevision.current) {
+            commitEvents(fresh);
+          } else {
+            pending = true;
+          }
+        }
+      } catch (error) {
+        console.warn("공유 기록을 새로고침하지 못했습니다.", error);
+      } finally {
+        refreshing = false;
+        if (pending) scheduleRefresh();
+      }
+    }
+
+    const channel = remote.channel(`baby-events:${babyId}`, { config: { private: true } });
+    void remote.realtime.setAuth().then(() => {
+      if (!active) return;
+      channel.on("broadcast", { event: "events_changed" }, scheduleRefresh)
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") scheduleRefresh();
+        });
+    }).catch((error) => console.warn("공유 기록을 구독하지 못했습니다.", error));
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") scheduleRefresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", scheduleRefresh);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", scheduleRefresh);
+      void remote.removeChannel(channel);
+    };
+  }, [client, commitEvents, selectedBabyStorageKey, syncedBabyId, syncedUserId]);
+
+  useEffect(() => {
+    if (!user?.isLocal || !baby) return;
+    const reload = () => {
+      if (document.visibilityState === "visible") void listLocalEvents(baby.id).then(commitEvents);
+    };
+    document.addEventListener("visibilitychange", reload);
+    window.addEventListener("storage", reload);
+    return () => {
+      document.removeEventListener("visibilitychange", reload);
+      window.removeEventListener("storage", reload);
+    };
+  }, [user?.isLocal, baby, commitEvents]);
+
+  const [summaryNow, setSummaryNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      const current = new Date();
+      setSummaryNow(current);
+      clearTimeout(timer);
+      const midnight = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1);
+      timer = setTimeout(refresh, Math.min(60000, midnight.getTime() - current.getTime()));
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  const summary = useMemo(() => buildSummary(events, summaryNow), [events, summaryNow]);
+
+  async function signUp(input: SignUpInput) {
+    if (!client) {
+      setErrorMessage("로그인 서버 설정이 없어 회원가입을 사용할 수 없습니다.");
+      return;
+    }
+
+    setErrorMessage(null);
+
+    const { data, error } = await client.auth.signUp({
+      email: input.email,
+      password: input.password,
+      options: {
+        data: {
+          name: input.name,
+        },
+      },
+    });
+
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+
+    if (!data.session) {
+      const { data: signInData, error: signInError } = await client.auth.signInWithPassword({
+        email: input.email,
+        password: input.password,
+      });
+
+      if (signInError || !signInData.user) {
+        setErrorMessage(
+          "회원가입은 완료됐지만 이메일 확인이 필요합니다. Supabase Email Provider에서 Confirm email을 비활성화해 주세요.",
+        );
+        return;
+      }
+
+      const nextUser = mapSupabaseUser(signInData.user);
+      setUser(nextUser);
+      await loadForUser(nextUser);
+      return;
+    }
+
+    const sessionUser = data.session.user;
+
+    if (sessionUser) {
+      const nextUser = mapSupabaseUser(sessionUser);
+      setUser(nextUser);
+      await loadForUser(nextUser);
+    }
+  }
+
+  async function signIn(input: SignInInput) {
+    if (!client) {
+      setErrorMessage("로그인 서버 설정이 없어 로그인할 수 없습니다.");
+      return;
+    }
+
+    setErrorMessage(null);
+
+    const { data, error } = await client.auth.signInWithPassword({
+      email: input.email,
+      password: input.password,
+    });
+
+    if (error) {
+      setErrorMessage(error.message);
+      return;
+    }
+
+    if (data.user) {
+      const nextUser = mapSupabaseUser(data.user);
+      setUser(nextUser);
+      await loadForUser(nextUser);
+    }
+  }
+
+  async function useLocalPreview() {
+    setUser(localUser);
+    await loadForUser(localUser);
+  }
+
+  async function signOut() {
+    if (client && user && !user.isLocal) {
+      await client.auth.signOut();
+    }
+
+    setUser(null);
+    setBabies([]);
+    setBaby(null);
+    commitEvents([]);
+    loadedVisibleUserIdRef.current = null;
+  }
+
+  async function deleteAccount() {
+    if (!user) {
+      return;
+    }
+
+    setErrorMessage(null);
+
+    try {
+      if (client && !user.isLocal) {
+        await deleteSupabaseAccount(client);
+        await client.auth.signOut().catch(() => undefined);
+        window.localStorage.removeItem(selectedBabyStorageKey(user.id));
+        setUser(null);
+        loadedVisibleUserIdRef.current = null;
+      } else {
+        await deleteLocalAccount();
+        setUser(null);
+        loadedVisibleUserIdRef.current = null;
+      }
+
+      setBabies([]);
+      setBaby(null);
+      commitEvents([]);
+
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "회원 탈퇴를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      );
+    }
+  }
+
+  async function createBaby(input: CreateBabyInput) {
+    if (!user) {
+      return;
+    }
+
+    setErrorMessage(null);
+
+    try {
+      const created =
+        client && !user.isLocal
+          ? await createSupabaseBaby(client, user.id, input)
+          : await createLocalBaby(input);
+
+      setBabies((current) => [...current, created]);
+      setBaby(created);
+      commitEvents([]);
+      if (client && !user.isLocal) {
+        window.localStorage.setItem(selectedBabyStorageKey(user.id), created.id);
+      }
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "아기 정보를 저장하지 못했습니다.");
+    }
+  }
+
+  async function updateBaby(input: UpdateBabyInput) {
+    if (!user || !baby) {
+      return;
+    }
+
+    setErrorMessage(null);
+
+    try {
+      const updated =
+        client && !user.isLocal
+          ? await updateSupabaseBaby(client, input)
+          : await updateLocalBaby(input);
+
+      setBabies((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+      setBaby(updated);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "아기 정보를 수정하지 못했습니다.");
+    }
+  }
+
+  async function joinBaby(input: JoinBabyInput) {
+    if (!user) {
+      return;
+    }
+
+    setErrorMessage(null);
+
+    try {
+      const joined =
+        client && !user.isLocal
+          ? await joinSupabaseBaby(client, user.id, input)
+          : await joinLocalBaby(input);
+
+      setBabies((current) => {
+        if (current.some((item) => item.id === joined.id)) {
+          return current;
+        }
+
+        return [...current, joined];
+      });
+      if (client && !user.isLocal) {
+        window.localStorage.setItem(selectedBabyStorageKey(user.id), joined.id);
+      }
+      await loadEventsForBaby(user, joined);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "아기 코드를 등록하지 못했습니다.");
+    }
+  }
+
+  async function selectBaby(babyId: string) {
+    if (!user) {
+      return;
+    }
+
+    const selected = babies.find((item) => item.id === babyId);
+    if (!selected) {
+      return;
+    }
+
+    setErrorMessage(null);
+
+    try {
+      if (client && !user.isLocal) {
+        window.localStorage.setItem(selectedBabyStorageKey(user.id), selected.id);
+      } else {
+        await setSelectedLocalBabyId(selected.id);
+      }
+
+      await loadEventsForBaby(user, selected);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "아기 데이터를 불러오지 못했습니다.");
+    }
+  }
+
+  async function addEvent(input: CreateEventInput): Promise<BabyEvent[]> {
+    if (!user || !baby) {
+      throw new Error("기록을 저장할 사용자 또는 아기 정보가 없습니다.");
+    }
+
+    setErrorMessage(null);
+
+    try {
+      const inputs = splitSleepInputByLocalMidnight(input);
+      const created = await Promise.all(
+        inputs.map((nextInput) =>
+          client && !user.isLocal
+            ? createSupabaseEvent(client, user.id, nextInput)
+            : createLocalEvent(nextInput),
+        ),
+      );
+
+      commitEvents((current) => mergeEvents(current, created));
+      return created;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "기록을 저장하지 못했습니다.";
+      setErrorMessage(message);
+      throw error instanceof Error ? error : new Error(message);
+    }
+  }
+
+  async function updateEvent(input: UpdateEventInput): Promise<BabyEvent[]> {
+    if (!user || !baby) {
+      throw new Error("기록을 수정할 사용자 또는 아기 정보가 없습니다.");
+    }
+
+    setErrorMessage(null);
+
+    try {
+      const sleepSegments = splitSleepInputByLocalMidnight(removeEventId(input));
+
+      if (sleepSegments.length > 1) {
+        const [firstSegment, ...remainingSegments] = sleepSegments;
+        const updatedInput: UpdateEventInput = { ...firstSegment, id: input.id, expectedSleepStart: input.expectedSleepStart };
+        const updated =
+          client && !user.isLocal
+            ? await updateSupabaseEvent(client, updatedInput)
+            : await updateLocalEvent(updatedInput);
+        const created = await Promise.all(
+          remainingSegments.map((nextInput) =>
+            client && !user.isLocal
+              ? createSupabaseEvent(client, user.id, nextInput)
+              : createLocalEvent(nextInput),
+          ),
+        );
+
+        commitEvents((current) => mergeEvents(current, [updated, ...created]));
+        return [updated, ...created];
+      }
+
+      const updated =
+        client && !user.isLocal
+          ? await updateSupabaseEvent(client, input)
+          : await updateLocalEvent(input);
+
+      commitEvents((current) =>
+        sortDescending(current.map((event) => (event.id === updated.id ? updated : event))),
+      );
+      return [updated];
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "기록을 수정하지 못했습니다.";
+      setErrorMessage(message);
+      throw error instanceof Error ? error : new Error(message);
+    }
+  }
+
+  async function deleteEvent(eventId: string): Promise<void> {
+    if (!user) {
+      throw new Error("기록을 삭제할 사용자 정보가 없습니다.");
+    }
+
+    setErrorMessage(null);
+
+    try {
+      if (client && !user.isLocal) {
+        await deleteSupabaseEvent(client, eventId);
+      } else {
+        await deleteLocalEvent(eventId);
+      }
+
+      commitEvents((current) => current.filter((event) => event.id !== eventId));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "기록을 삭제하지 못했습니다.";
+      setErrorMessage(message);
+      throw error instanceof Error ? error : new Error(message);
+    }
+  }
+
+  async function refreshData() {
+    if (!user) {
+      return;
+    }
+
+    await loadForUser(user, { silent: true });
+  }
+
+  return {
+    user,
+    babies,
+    baby,
+    events,
+    isLoading,
+    errorMessage,
+    summary,
+    hasSupabase: Boolean(client),
+    signUp,
+    signIn,
+    useLocalPreview,
+    signOut,
+    deleteAccount,
+    createBaby,
+    updateBaby,
+    joinBaby,
+    selectBaby,
+    addEvent,
+    updateEvent,
+    deleteEvent,
+    refreshData,
+  };
+}

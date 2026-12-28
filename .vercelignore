@@ -1,0 +1,12 @@
+*.p8
+*.p12
+.env*
+**/build
+**/DerivedData
+**/dist
+**/node_modules
+apps/ios/native
+apps/ios/Upload.plist
+output
+tmp
+/supabase/
