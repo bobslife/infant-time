@@ -313,6 +313,29 @@ async function readBabyRecordPages<Row extends { id: string }>(
   return { data: Array.from(rows.values()), error: null };
 }
 
+// The widget needs today's totals, overnight sleep and the latest care anchors.
+// Reading an entire account history can exceed the App Intent execution time.
+export async function listWidgetEvents(client: SupabaseClient, babyId: string): Promise<BabyEvent[]> {
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const query = () => client.from("events").select(eventSelectColumns).eq("baby_id", babyId)
+    .order("occurred_at", { ascending: false }).order("id", { ascending: false });
+  const groups = await Promise.all([
+    query().gte("occurred_at", midnight.toISOString()),
+    query().eq("event_type", "sleep").is("ended_at", null).limit(2),
+    query().eq("event_type", "sleep").not("ended_at", "is", null).limit(1),
+    query().eq("event_type", "feed").limit(1),
+    query().eq("event_type", "meal").limit(1),
+    query().in("event_type", ["diaper", "pee", "poop"]).limit(1),
+  ]);
+  const events = new Map<string, BabyEvent>();
+  for (const { data, error } of groups) {
+    if (error) throw error;
+    for (const row of data) events.set(row.id, mapEvent(row));
+  }
+  return [...events.values()].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
+}
+
 export async function listSupabaseEvents(
   client: SupabaseClient,
   babyId: string,

@@ -4,6 +4,7 @@ import type { BabyEvent, BabyProfile } from "../../types";
 import { formatTime } from "../time";
 
 type WidgetSummaryPayload = {
+  babyId: string;
   babyName: string;
   babyBirthDate: string;
   babyGender: BabyProfile["gender"];
@@ -44,6 +45,7 @@ interface WidgetBridgePlugin {
 const WidgetBridge = registerPlugin<WidgetBridgePlugin>("WidgetBridge");
 
 let lastPayloadSignature: string | null = null;
+let lastSyncedEvents: BabyEvent[] | null = null;
 
 function getEventLabel(event: BabyEvent | null): string {
   if (!event) {
@@ -111,6 +113,7 @@ export function buildWidgetSummary(
   const legacyDiaperEvents = events.filter((event) => event.eventType === "diaper" && isToday(event.occurredAt));
 
   return {
+    babyId: baby.id,
     babyName: baby.name,
     babyBirthDate: baby.birthDate,
     babyGender: baby.gender,
@@ -155,44 +158,14 @@ export async function syncWidgetSummary(
   }
 
   const payload = buildWidgetSummary(summary, events, baby, feedIntervalMinutes);
-  const signature = JSON.stringify({
-    babyName: payload.babyName,
-    babyBirthDate: payload.babyBirthDate,
-    babyGender: payload.babyGender,
-    feedIntervalMinutes: payload.feedIntervalMinutes,
-    feedingMl: payload.feedingMl,
-    breastfeedingMinutes: payload.breastfeedingMinutes,
-    sleepMinutes: payload.sleepMinutes,
-    lastFeedAt: payload.lastFeedAt,
-    lastFeedTime: payload.lastFeedTime,
-    lastFeedAmountMl: payload.lastFeedAmountMl,
-    lastFeedingMethod: payload.lastFeedingMethod,
-    lastBreastLeftMinutes: payload.lastBreastLeftMinutes,
-    lastBreastRightMinutes: payload.lastBreastRightMinutes,
-    lastMealAt: payload.lastMealAt,
-    lastMealName: payload.lastMealName,
-    lastMealAmountG: payload.lastMealAmountG,
-    lastDiaperAt: payload.lastDiaperAt,
-    mealTotalG: payload.mealTotalG,
-    activeSleepStartedAt: payload.activeSleepStartedAt,
-    awakeStartedAt: payload.awakeStartedAt,
-    diaperCount: payload.diaperCount,
-    peeCount: payload.peeCount,
-    poopCount: payload.poopCount,
-    mealCount: payload.mealCount,
-    playMinutes: payload.playMinutes,
-    medicineCount: payload.medicineCount,
-    temperatureCount: payload.temperatureCount,
-    lastEventLabel: payload.lastEventLabel,
-    lastEventTime: payload.lastEventTime,
-  });
-
-  if (signature === lastPayloadSignature) {
-    return;
-  }
-
-  lastPayloadSignature = signature;
+  const { updatedAt: _timestamp, ...values } = payload;
+  const signature = JSON.stringify(values);
+  // A successful refetch can have unchanged content. Advance the displayed
+  // sync time for a new event list, but not for a timer-only render.
+  if (signature === lastPayloadSignature && events === lastSyncedEvents) return;
   await WidgetBridge.saveSummary({ summary: payload });
+  lastPayloadSignature = signature;
+  lastSyncedEvents = events;
 }
 
 export async function clearWidgetSummary() {
@@ -201,5 +174,6 @@ export async function clearWidgetSummary() {
   }
 
   lastPayloadSignature = null;
+  lastSyncedEvents = null;
   await WidgetBridge.clearSummary();
 }

@@ -26,6 +26,8 @@
 	<string>ca-app-pub-7377226666674587~6759815233</string>
 	<key>GADIsAdManagerApp</key>
 	<true/>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>SKAdNetworkItems</key>

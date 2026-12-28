@@ -4,7 +4,7 @@ import UIKit
 import WidgetKit
 
 struct InfantTimeWidgetEntry: TimelineEntry {
-    let date: Date
+    var date: Date
     let babyName: String
     let babyBirthDate: String?
     let babyGender: BabyGender
@@ -21,11 +21,15 @@ struct InfantTimeWidgetEntry: TimelineEntry {
     let lastMealName: String?
     let lastMealAmountG: Int?
     let lastDiaperAt: Date?
-    let peeCount: Int
-    let poopCount: Int
+    var peeCount: Int
+    var poopCount: Int
     let mealTotalG: Int
     let activeSleepStartedAt: Date?
     let awakeStartedAt: Date?
+    var updatedAt: Date?
+    var version = ""
+    var notice: String?
+    var canUndo = false
 }
 
 struct InfantTimeWidgetProvider: TimelineProvider {
@@ -62,38 +66,52 @@ struct InfantTimeWidgetProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<InfantTimeWidgetEntry>) -> Void) {
         let now = Date()
-        let entries = (0..<60).map { offset in
-            let entryDate = Calendar.current.date(byAdding: .minute, value: offset, to: now) ?? now
-            return loadEntry(date: entryDate)
+        let summary = SleepStore.summary
+        let base = loadEntry(date: now, summary: summary)
+        var dates = (0..<60).map { now.addingTimeInterval(Double($0 * 60)) }
+        if let receipt = summary["undo"] as? [String: Any], let ms = receipt["expires"] as? Double {
+            let expiry = Date(timeIntervalSince1970: ms / 1000)
+            if expiry > now && expiry < dates[1] { dates.insert(expiry, at: 1) }
         }
-        let nextRefresh = Calendar.current.date(byAdding: .minute, value: 60, to: now) ?? now
-        completion(Timeline(entries: entries, policy: .after(nextRefresh)))
+        let entries = dates.map { date in
+            var entry = base
+            entry.date = date
+            entry.canUndo = base.canUndo && date == now
+            if !Calendar.current.isDate(now, inSameDayAs: date) {
+                entry.peeCount = 0
+                entry.poopCount = 0
+            }
+            return entry
+        }
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(3600))))
     }
 
-    private func loadEntry(date: Date) -> InfantTimeWidgetEntry {
-        let defaults = UserDefaults(suiteName: "group.com.infanttime.app")
-        let summary = defaults?.dictionary(forKey: "todayWidgetSummary")
-        let babyName = summary?["babyName"] as? String ?? defaults?.string(forKey: "babyName") ?? "앙팡타임"
-        let babyBirthDate = summary?["babyBirthDate"] as? String ?? defaults?.string(forKey: "babyBirthDate")
-        let babyGender = BabyGender(rawValue: summary?["babyGender"] as? String ?? defaults?.string(forKey: "babyGender") ?? "boy") ?? .boy
-        let feedIntervalMinutes = summary?["feedIntervalMinutes"] as? Int ?? defaults?.integer(forKey: "feedIntervalMinutes") ?? 180
-        let feedingMl = summary?["feedingMl"] as? Int ?? defaults?.integer(forKey: "todayFeedingMl") ?? 0
-        let breastfeedingMinutes = summary?["breastfeedingMinutes"] as? Int ?? defaults?.integer(forKey: "todayBreastfeedingMinutes") ?? 0
-        let sleepMinutes = summary?["sleepMinutes"] as? Int ?? defaults?.integer(forKey: "todaySleepMinutes") ?? 0
-        let lastFeedAtString = summary?["lastFeedAt"] as? String ?? defaults?.string(forKey: "lastFeedAt")
-        let lastFeedAmountMl = summary?["lastFeedAmountMl"] as? Int ?? defaults?.integer(forKey: "lastFeedAmountMl")
-        let lastFeedingMethod = summary?["lastFeedingMethod"] as? String ?? defaults?.string(forKey: "lastFeedingMethod") ?? "bottle"
-        let lastBreastLeftMinutes = summary?["lastBreastLeftMinutes"] as? Int ?? defaults?.integer(forKey: "lastBreastLeftMinutes") ?? 0
-        let lastBreastRightMinutes = summary?["lastBreastRightMinutes"] as? Int ?? defaults?.integer(forKey: "lastBreastRightMinutes") ?? 0
-        let lastMealAtString = summary?["lastMealAt"] as? String ?? defaults?.string(forKey: "lastMealAt")
-        let lastMealName = summary?["lastMealName"] as? String ?? defaults?.string(forKey: "lastMealName")
-        let lastMealAmountG = summary?["lastMealAmountG"] as? Int ?? defaults?.integer(forKey: "lastMealAmountG")
-        let lastDiaperAtString = summary?["lastDiaperAt"] as? String ?? defaults?.string(forKey: "lastDiaperAt")
-        let peeCount = summary?["peeCount"] as? Int ?? defaults?.integer(forKey: "todayPeeCount") ?? 0
-        let poopCount = summary?["poopCount"] as? Int ?? defaults?.integer(forKey: "todayPoopCount") ?? 0
-        let mealTotalG = summary?["mealTotalG"] as? Int ?? defaults?.integer(forKey: "todayMealTotalG") ?? 0
-        let activeSleepStartedAtString = summary?["activeSleepStartedAt"] as? String ?? defaults?.string(forKey: "activeSleepStartedAt")
-        let awakeStartedAtString = summary?["awakeStartedAt"] as? String ?? defaults?.string(forKey: "awakeStartedAt")
+    private func loadEntry(date: Date, summary: [String: Any] = SleepStore.summary) -> InfantTimeWidgetEntry {
+        let undo = summary["undo"] as? [String: Any]
+        let expires = (undo?["expires"] as? Double ?? 0) / 1000
+        let synced = SleepStore.date(summary["updatedAt"])
+        let today = synced.map { Calendar.current.isDate($0, inSameDayAs: date) } ?? true
+        let babyName = summary["babyName"] as? String ?? "앙팡타임"
+        let babyBirthDate = summary["babyBirthDate"] as? String
+        let babyGender = BabyGender(rawValue: summary["babyGender"] as? String ?? "boy") ?? .boy
+        let feedIntervalMinutes = summary["feedIntervalMinutes"] as? Int ?? 180
+        let feedingMl = summary["feedingMl"] as? Int ?? 0
+        let breastfeedingMinutes = summary["breastfeedingMinutes"] as? Int ?? 0
+        let sleepMinutes = summary["sleepMinutes"] as? Int ?? 0
+        let lastFeedAtString = summary["lastFeedAt"] as? String
+        let lastFeedAmountMl = summary["lastFeedAmountMl"] as? Int
+        let lastFeedingMethod = summary["lastFeedingMethod"] as? String ?? "bottle"
+        let lastBreastLeftMinutes = summary["lastBreastLeftMinutes"] as? Int ?? 0
+        let lastBreastRightMinutes = summary["lastBreastRightMinutes"] as? Int ?? 0
+        let lastMealAtString = summary["lastMealAt"] as? String
+        let lastMealName = summary["lastMealName"] as? String
+        let lastMealAmountG = summary["lastMealAmountG"] as? Int
+        let lastDiaperAtString = summary["lastDiaperAt"] as? String
+        let peeCount = summary["peeCount"] as? Int ?? 0
+        let poopCount = summary["poopCount"] as? Int ?? 0
+        let mealTotalG = summary["mealTotalG"] as? Int ?? 0
+        let activeSleepStartedAtString = summary["activeSleepStartedAt"] as? String
+        let awakeStartedAtString = summary["awakeStartedAt"] as? String
 
         return InfantTimeWidgetEntry(
             date: date,
@@ -104,37 +122,27 @@ struct InfantTimeWidgetProvider: TimelineProvider {
             feedingMl: feedingMl,
             breastfeedingMinutes: breastfeedingMinutes,
             sleepMinutes: sleepMinutes,
-            lastFeedAt: parseDate(lastFeedAtString),
+            lastFeedAt: SleepStore.date(lastFeedAtString),
             lastFeedAmountMl: lastFeedAmountMl == 0 ? nil : lastFeedAmountMl,
             lastFeedingMethod: lastFeedingMethod,
             lastBreastLeftMinutes: lastBreastLeftMinutes,
             lastBreastRightMinutes: lastBreastRightMinutes,
-            lastMealAt: parseDate(lastMealAtString),
+            lastMealAt: SleepStore.date(lastMealAtString),
             lastMealName: lastMealName,
             lastMealAmountG: lastMealAmountG,
-            lastDiaperAt: parseDate(lastDiaperAtString),
-            peeCount: peeCount,
-            poopCount: poopCount,
+            lastDiaperAt: SleepStore.date(lastDiaperAtString),
+            peeCount: today ? peeCount : 0,
+            poopCount: today ? poopCount : 0,
             mealTotalG: mealTotalG,
-            activeSleepStartedAt: parseDate(activeSleepStartedAtString),
-            awakeStartedAt: parseDate(awakeStartedAtString)
+            activeSleepStartedAt: SleepStore.date(activeSleepStartedAtString),
+            awakeStartedAt: SleepStore.date(awakeStartedAtString),
+            updatedAt: synced,
+            version: SleepStore.version(summary),
+            notice: summary["notice"] as? String,
+            canUndo: date.timeIntervalSince1970 < expires
         )
     }
 
-    private func parseDate(_ value: String?) -> Date? {
-        guard let value else {
-            return nil
-        }
-
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) {
-            return date
-        }
-
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: value)
-    }
 }
 
 struct InfantTimeWidgetView: View {
@@ -157,9 +165,9 @@ struct InfantTimeWidgetView: View {
     }
 
     private var mediumBody: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Header(model: model)
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 LatestCareSummary(model: model)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 SleepSummary(model: model)
@@ -168,15 +176,15 @@ struct InfantTimeWidgetView: View {
             DiaperSummary(model: model)
         }
         .padding(.horizontal, WidgetTheme.Spacing.mediumPadding)
-        .padding(.vertical, 10)
+        .padding(.vertical, 6)
     }
 }
 
 private struct WidgetTheme {
     static let cardBackground = dynamicColor(light: UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.72), dark: UIColor(red: 0.18, green: 0.19, blue: 0.22, alpha: 0.72))
-    static let widgetBackground = Color.white
-    static let primaryText = Color(UIColor(red: 0.09, green: 0.10, blue: 0.12, alpha: 1.0))
-    static let secondaryText = Color(UIColor(red: 0.56, green: 0.56, blue: 0.58, alpha: 1.0))
+    static let widgetBackground = Color(uiColor: .systemBackground)
+    static let primaryText = Color.primary
+    static let secondaryText = Color.secondary
     static let separator = Color(UIColor(red: 0.90, green: 0.90, blue: 0.92, alpha: 1.0))
     static let calm = dynamicColor(light: UIColor(red: 0.25, green: 0.58, blue: 0.74, alpha: 1.0), dark: UIColor(red: 0.43, green: 0.76, blue: 0.86, alpha: 1.0))
     static let soon = dynamicColor(light: UIColor(red: 0.79, green: 0.54, blue: 0.10, alpha: 1.0), dark: UIColor(red: 0.98, green: 0.74, blue: 0.28, alpha: 1.0))
@@ -363,10 +371,10 @@ private struct FeedingWidgetViewModel {
         if let next = milestones.first(where: { $0 > ageDays }) {
             let remainingDays = next - ageDays
             if next == 365 {
-                return "첫돌까지 \(remainingDays)일 남았어요"
+                return "첫돌 D-\(remainingDays)"
             }
 
-            return "\(next)일까지 \(remainingDays)일 남았어요"
+            return "\(next)일 D-\(remainingDays)"
         }
 
         if ageDays == 365 {
@@ -528,10 +536,10 @@ private struct FeedingWidgetViewModel {
         }
 
         if isSleeping {
-            return "\(Self.formatDuration(sleepDurationMinutes))째 수면중"
+            return "수면 중 · \(Self.formatDuration(sleepDurationMinutes))"
         }
 
-        return "\(Self.formatDuration(sleepDurationMinutes))째 깨어있음"
+        return "깨어 있음 · \(Self.formatDuration(sleepDurationMinutes))"
     }
 
     var sleepMetricValue: String {
@@ -647,21 +655,53 @@ private struct Header: View {
     let model: FeedingWidgetViewModel
 
     var body: some View {
-        HStack(spacing: 7) {
-            ProfileImage(model: model, size: 28)
+        HStack(spacing: 5) {
+            ProfileImage(model: model, size: 26)
+            Text(model.babyName).font(.system(size: 15, weight: .bold))
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Text(model.ageDaysText).font(.caption2).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            SyncLabel(entry: model.entry)
+            RefreshControl(entry: model.entry)
+        }
+    }
+}
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(model.babyName)
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    .foregroundStyle(WidgetTheme.primaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.78)
-
-                Text(model.ageDaysText)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(WidgetTheme.secondaryText)
-                    .lineLimit(1)
+private struct SyncLabel: View {
+    let entry: InfantTimeWidgetEntry
+    var body: some View {
+        Group {
+            if #available(iOSApplicationExtension 17.0, *), entry.canUndo, entry.notice == nil {
+                Button(intent: SleepIntent("undo", entry.version)) {
+                    Label("취소", systemImage: "arrow.uturn.backward")
+                        .font(.system(size: 11, weight: .bold)).foregroundStyle(Color.indigo)
+                        .padding(.horizontal, 5).frame(minHeight: 24)
+                        .background(Color.indigo.opacity(0.12), in: Capsule())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(entry.activeSleepStartedAt == nil ? "깨우기 취소" : "수면 시작 취소")
+            } else if let notice = entry.notice {
+                Text(notice).foregroundStyle(.orange)
+            } else if let updated = entry.updatedAt {
+                if Calendar.current.isDate(updated, inSameDayAs: entry.date) {
+                    Text(updated.formatted(.dateTime.hour().minute().locale(Locale(identifier: "ko_KR"))))
+                } else {
+                    Text(updated, style: .date)
+                }
             }
+        }
+        .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+        .lineLimit(1).minimumScaleFactor(0.7)
+    }
+}
+
+private struct RefreshControl: View {
+    let entry: InfantTimeWidgetEntry
+    var body: some View {
+        if #available(iOSApplicationExtension 17.0, *), entry.updatedAt != nil {
+            Button(intent: SleepIntent("refresh", entry.version)) {
+                Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .semibold))
+                    .frame(width: 30, height: 30).background(.secondary.opacity(0.12), in: Circle())
+            }.buttonStyle(.plain).accessibilityLabel("기록 새로고침")
         }
     }
 }
@@ -726,48 +766,55 @@ private struct LatestCareSummary: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
 
-            Text(model.latestCareDetailText)
+            Text(model.latestCareIsMeal || !model.hasFeeds ? model.latestCareDetailText : model.lastFeedTimeText + " · " + model.latestCareDetailText)
                 .font(.system(size: 10, weight: .medium, design: .rounded))
                 .foregroundStyle(WidgetTheme.secondaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+            if let due = model.nextFeedDueAt {
+                HStack(spacing: 3) {
+                    Text("다음 수유")
+                    Text(due.formatted(.dateTime.hour().minute().locale(Locale(identifier: "ko_KR"))))
+                    if let minutes = model.remainingFeedMinutes {
+                        Text(minutes > 0 ? "· \(minutes)분 후" : minutes == 0 ? "· 지금" : "· \(-minutes)분 지남")
+                    }
+                }.font(.system(size: 11, weight: .semibold)).foregroundStyle(model.urgencyColor)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
         }
-        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(model.palette.accentSoft.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 private struct SleepSummary: View {
     let model: FeedingWidgetViewModel
+    var compact = false
+
+    private var tint: Color {
+        model.isSleeping ? Color(red: 0.67, green: 0.32, blue: 0.09) : Color(red: 0.37, green: 0.35, blue: 0.74)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                Text("🛏️")
-                    .font(.system(size: 12))
-                    .foregroundStyle(model.isSleeping ? WidgetTheme.sleep : model.palette.accent)
-                Text("수면")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(WidgetTheme.secondaryText)
+        let entry = model.entry
+        VStack(spacing: 5) {
+            Text(model.sleepSummaryText)
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.72)
+            if #available(iOSApplicationExtension 17.0, *), entry.updatedAt != nil {
+                Button(intent: SleepIntent(model.isSleeping ? "wake" : "start", entry.version)) {
+                    Label(model.isSleeping ? "깨우기" : "수면 시작",
+                          systemImage: model.isSleeping ? "sun.max.fill" : "moon.fill")
+                        .font(.system(size: 14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .foregroundStyle(.white).background(tint, in: Capsule())
+                }.buttonStyle(.plain)
+            } else {
+                Text("앱에서 기록하기").font(.caption2).foregroundStyle(.secondary)
             }
-
-            Text(model.sleepStateText)
-                .font(.system(size: 16, weight: .bold, design: .rounded))
-                .foregroundStyle(model.isSleeping ? WidgetTheme.sleep : model.palette.accent)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-
-            Text(model.sleepDurationText)
-                .font(.system(size: 10, weight: .medium, design: .rounded))
-                .foregroundStyle(WidgetTheme.secondaryText)
-                .lineLimit(1)
         }
-        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(model.palette.accentSoft.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .padding(compact ? 0 : 8)
+        .background(tint.opacity(compact ? 0 : 0.12), in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -806,7 +853,7 @@ private struct DiaperSummary: View {
                 .minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 7)
+        .padding(.vertical, 5)
         .background(model.palette.accentSoft.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
@@ -845,52 +892,24 @@ private struct BabyDayCard: View {
     let model: FeedingWidgetViewModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                ProfileImage(model: model, size: 30)
-                Text("앙팡타임")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(WidgetTheme.secondaryText)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Text("♡")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(model.palette.accent)
+        VStack(spacing: 3) {
+            HStack(spacing: 4) {
+                ProfileImage(model: model, size: 24)
+                Text(model.babyName).font(.system(size: 14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+                RefreshControl(entry: model.entry)
             }
-
-            Spacer(minLength: 0)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(model.babyName)
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                    .foregroundStyle(WidgetTheme.primaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-
-                Text(model.ageDaysText)
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(WidgetTheme.primaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.68)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.birthDateText)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(WidgetTheme.secondaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-
-                Text(model.nextMilestoneText)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(model.palette.accent)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.68)
-            }
+            HStack(spacing: 4) {
+                Text(model.ageDaysText).font(.system(size: 15, weight: .bold))
+                SyncLabel(entry: model.entry)
+            }.lineLimit(1).minimumScaleFactor(0.7)
+            Text(model.birthDateText.replacingOccurrences(of: " 출생", with: "생") + " · " +
+                model.nextMilestoneText)
+                .font(.system(size: 10)).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.72)
+            SleepSummary(model: model, compact: true)
         }
-        .padding(WidgetTheme.Spacing.smallPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
     }
 }
 

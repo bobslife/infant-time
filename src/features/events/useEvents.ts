@@ -514,6 +514,19 @@ export function useEvents() {
     };
   }, [client, commitEvents, selectedBabyStorageKey, syncedBabyId, syncedUserId]);
 
+  useEffect(() => {
+    if (!user?.isLocal || !baby) return;
+    const reload = () => {
+      if (document.visibilityState === "visible") void listLocalEvents(baby.id).then(commitEvents);
+    };
+    document.addEventListener("visibilitychange", reload);
+    window.addEventListener("storage", reload);
+    return () => {
+      document.removeEventListener("visibilitychange", reload);
+      window.removeEventListener("storage", reload);
+    };
+  }, [user?.isLocal, baby, commitEvents]);
+
   const [summaryNow, setSummaryNow] = useState(() => new Date());
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
