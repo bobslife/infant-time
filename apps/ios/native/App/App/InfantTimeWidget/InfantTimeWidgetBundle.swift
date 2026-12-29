@@ -45,7 +45,7 @@ private struct SleepActivityWidget: Widget {
                     HStack {
                         VStack(alignment: .leading) {
                             title(context)
-                            timer(context).font(.title2.bold())
+                            islandTimer(context, size: 22).font(.system(size: 22, weight: .bold))
                         }
                         wake(context)
                     }.padding(.horizontal, 8)
@@ -53,7 +53,11 @@ private struct SleepActivityWidget: Widget {
             } compactLeading: {
                 Image(systemName: "moon.stars.fill").foregroundStyle(.purple)
             } compactTrailing: {
-                timer(context).font(.caption).frame(width: 72)
+                islandTimer(context, size: 12)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 63, height: 20)
+                    .clipped()
             } minimal: {
                 Image(systemName: "moon.fill").foregroundStyle(.purple)
             }
@@ -67,6 +71,41 @@ private struct SleepActivityWidget: Widget {
 
     private func startTime(_ context: Context) -> some View {
         Text("\(context.attributes.start, style: .time) 시작")
+    }
+
+    @ViewBuilder private func islandTimer(_ context: Context, size: CGFloat) -> some View {
+        if #available(iOSApplicationExtension 18.0, *) {
+            islandTimer(since: context.attributes.start, size: size)
+        } else {
+            timer(context)
+        }
+    }
+
+    @available(iOSApplicationExtension 18.0, *)
+    private func islandTimer(since start: Date, size: CGFloat) -> some View {
+        let elapsed = TimeDataSource<Duration>.durationOffset(to: start)
+        return HStack(spacing: 0) {
+            Text(elapsed, format: .units(
+                allowed: [.hours], width: .abbreviated,
+                fractionalPart: .hide(rounded: .towardZero)
+            ))
+            .multilineTextAlignment(.trailing)
+            // SwiftUI pads both fields together. Keep only the minute suffix
+            // so hours can grow naturally and minutes roll over at 60.
+            Text(elapsed, format: .units(
+                allowed: [.hours, .minutes], width: .abbreviated,
+                zeroValueUnits: .show(length: 2),
+                fractionalPart: .hide(rounded: .towardZero)
+            ))
+            .multilineTextAlignment(.trailing)
+            .frame(width: size * 6, alignment: .trailing)
+            .frame(width: size * 2.4, alignment: .trailing)
+            .clipped()
+        }
+        .environment(\.locale, Locale(identifier: "ko_KR"))
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
     }
 
     private func timer(_ context: Context) -> some View {
