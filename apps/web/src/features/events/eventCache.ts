@@ -20,7 +20,6 @@ function database() {
       resolve(db);
     };
     request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("Event cache unavailable"));
   }).catch((error) => {
     opening = undefined;
     throw error;

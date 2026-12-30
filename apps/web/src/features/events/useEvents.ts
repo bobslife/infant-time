@@ -165,7 +165,7 @@ export function useEvents() {
         session.profileEnsured = true;
       }
       const savedId = requestedId ?? (remote
-        ? savedSelection(session.user.id)
+        ? session.selection?.babyId ?? savedSelection(session.user.id)
         : await getSelectedLocalBabyId());
       if (!current()) return;
       session.babies = list;
@@ -198,17 +198,17 @@ export function useEvents() {
   }, [endSession, loadBabies]);
 
   useEffect(() => {
-    if (!client) {
-      setIsLoading(false);
-      return;
-    }
+    let active = true;
+    if (!client) setIsLoading(false);
     // INITIAL_SESSION supplies the persisted identity as well as later sign-in/out events.
-    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
+    const listener = client?.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
       if (session?.user) startSession(mapSupabaseUser(session.user));
       else if (!sessionRef.current?.user.isLocal) void endSession();
     });
     return () => {
-      listener.subscription.unsubscribe();
+      active = false;
+      listener?.data.subscription.unsubscribe();
       sessionRef.current?.selection?.feed.dispose();
       sessionRef.current = null;
     };
