@@ -38,3 +38,9 @@ npm workspaces를 사용합니다. 명령은 저장소 루트에서 실행합니
 새 웹 화면을 배포 전에 기기에서 확인하려면 `npm run build:web` 후 `CAP_SERVER_URL="" npm run cap:sync`를 실행하고 Xcode에서 실행합니다. 로컬 웹뷰의 로그인 저장소는 운영 주소와 다릅니다. 확인 후 `npm run cap:sync:remote`와 `npm run cap:check:remote`를 실행하고 앱을 다시 설치합니다.
 
 `npm run build`는 웹과 위젯 JS를 빌드합니다. `npm test`는 기능 테스트와 워크스페이스 의존성 검사를 실행합니다. Swift 컴파일은 `npm run build:ios`에서 수행합니다.
+
+## 기록 로딩과 동기화
+
+- 브라우저 또는 iOS WebView 개발자 도구에서 같은 계정과 아기로 IndexedDB 기록 캐시가 없는 첫 접속과 캐시가 있는 재접속을 각각 측정합니다. Performance 패널에서 첫 기록이 보이는 시점을, Network 패널에서 `sync_baby_events` 응답 크기를 비교합니다. Console의 `performance.getEntriesByName("supabase:fetch")`는 최근 요청이 응답 헤더를 받거나 실패할 때까지 걸린 시간을, `performance.getEntriesByName("supabase:realtime-subscribe")`는 최근 채널 구독 완료까지 걸린 시간을 밀리초로 보여 줍니다. 연속 측정에는 `PerformanceObserver`를 사용합니다.
+- 원격 기록 캐시는 Supabase 프로젝트, 사용자, 아기별로 IndexedDB에 분리해 저장합니다. 유효 기간은 24시간이며 만료 항목은 다음 캐시 조회 때 정리합니다. 아기 접근 권한을 확인한 뒤 캐시를 표시하고 `sync_baby_events`에서 변경 기록과 삭제 ID를 받아 반영합니다. 비공개 Broadcast 수신, 화면 복귀, 네트워크 재연결 시 재동기화합니다. 로그아웃하거나 접근 권한이 사라지면 해당 캐시를 지웁니다.
+- 운영 Supabase에는 `20261230020400_sync_baby_events.sql`과 `20261230020615_guard_baby_broadcast.sql`을 적용했습니다. `20261108120823_broadcast_baby_event_changes.sql`은 운영 미적용이며 새 guard 마이그레이션이 대체합니다. 운영에 이전 Broadcast 마이그레이션을 실행하면 동일한 객체가 충돌하므로 실행 대상에서 제외합니다.

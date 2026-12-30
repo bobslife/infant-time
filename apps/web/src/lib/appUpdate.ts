@@ -1,7 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
 
-export const MIN_SUPPORTED_APP_VERSION = "1.0.8";
+export const MIN_SUPPORTED_APP_VERSION = "1.0.11";
 
 export interface AppUpdateState {
   currentVersion: string | null;
@@ -42,7 +42,9 @@ export function getUpdateUrl(): string {
   const platform = Capacitor.getPlatform();
 
   if (platform === "ios") {
-    return import.meta.env.VITE_IOS_APP_STORE_URL ?? import.meta.env.NEXT_PUBLIC_IOS_APP_STORE_URL ?? "https://apps.apple.com/";
+    return import.meta.env.VITE_IOS_APP_STORE_URL?.trim() ||
+      import.meta.env.NEXT_PUBLIC_IOS_APP_STORE_URL?.trim() ||
+      "https://apps.apple.com/kr/app/id6767147432";
   }
 
   return "https://infant-time.vercel.app/";

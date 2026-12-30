@@ -16,7 +16,7 @@
     "deploy:web": "npx vercel --prod",
     "archive:ios": "npm run archive -w @infant-time/ios",
     "deploy:ios": "npm run deploy -w @infant-time/ios",
-    "test": "node --test --test-concurrency=1 scripts/check-admob.mjs scripts/check-event-pagination.mjs scripts/check-meal-toppings.mjs scripts/check-mixed-intake.mjs scripts/check-ongoing-sleep.mjs scripts/check-records-csv.mjs scripts/check-rhythm-analysis.mjs scripts/check-widget.mjs scripts/check-workspaces.mjs",
+    "test": "node --test --test-concurrency=1 scripts/check-admob.mjs scripts/check-event-cache.mjs scripts/check-event-pagination.mjs scripts/check-meal-toppings.mjs scripts/check-mixed-intake.mjs scripts/check-ongoing-sleep.mjs scripts/check-records-csv.mjs scripts/check-rhythm-analysis.mjs scripts/check-widget.mjs scripts/check-workspaces.mjs",
     "cap:sync": "npm run sync -w @infant-time/ios",
     "cap:sync:remote": "npm run sync:remote -w @infant-time/ios",
     "cap:check:remote": "npm run check:remote -w @infant-time/ios",

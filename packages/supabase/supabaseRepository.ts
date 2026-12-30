@@ -166,22 +166,22 @@ export async function listSupabaseBabies(
   client: SupabaseClient,
   userId: string,
 ): Promise<BabyProfile[]> {
-  const { data: owned, error: ownedError } = await client
-    .from("babies")
-    .select("id, owner_id, name, birth_date, gender, invite_code, created_at")
-    .eq("owner_id", userId)
-    .order("created_at", { ascending: true })
-    .returns<BabyRow[]>();
+  const [{ data: owned, error: ownedError }, { data: memberships, error: membershipError }] =
+    await Promise.all([
+      client.from("babies")
+        .select("id, owner_id, name, birth_date, gender, invite_code, created_at")
+        .eq("owner_id", userId)
+        .order("created_at", { ascending: true })
+        .returns<BabyRow[]>(),
+      client.from("baby_members")
+        .select("baby_id")
+        .eq("user_id", userId)
+        .returns<BabyMemberRow[]>(),
+    ]);
 
   if (ownedError) {
     throw ownedError;
   }
-
-  const { data: memberships, error: membershipError } = await client
-    .from("baby_members")
-    .select("baby_id")
-    .eq("user_id", userId)
-    .returns<BabyMemberRow[]>();
 
   if (membershipError) {
     throw membershipError;
@@ -362,6 +362,71 @@ export async function listSupabaseEvents(
   }
 
   return legacyData.map(mapEvent);
+}
+
+export type EventSnapshot = {
+  events: BabyEvent[];
+  versions: Record<string, string>;
+};
+
+type EventDelta = {
+  changed: EventRow[];
+  deleted: string[];
+  versions: Record<string, string>;
+};
+
+function fractionalSeconds(timestamp: string) {
+  // Preserve PostgreSQL's microseconds when two events share a JS millisecond.
+  return (timestamp.match(/\.(\d+)/)?.[1] ?? "").padEnd(6, "0");
+}
+
+export async function syncSupabaseEvents(
+  client: SupabaseClient,
+  babyId: string,
+  previous?: EventSnapshot,
+): Promise<EventSnapshot | null> {
+  // An unversioned page read cannot be merged with a later delta: an event
+  // deleted between those requests would never appear among the deleted IDs.
+  const base = previous &&
+    Object.keys(previous.versions).length === previous.events.length &&
+    previous.events.every((event) => event.babyId === babyId && typeof previous.versions[event.id] === "string")
+    ? previous : undefined;
+  const { data, error } = await client.rpc("sync_baby_events", {
+    p_baby_id: babyId,
+    p_known: base?.versions ?? {},
+  });
+
+  if (error) {
+    if (error.code !== "PGRST202") throw error;
+    const events = await listSupabaseEvents(client, babyId);
+    if (events.length === 0) {
+      const baby = await client.from("babies").select("id").eq("id", babyId).maybeSingle();
+      if (baby.error) throw baby.error;
+      if (!baby.data) return null;
+    }
+    return { events, versions: {} };
+  }
+
+  const delta: EventDelta | null = data;
+  if (delta === null) return null;
+  if (base && !delta.changed.length && !delta.deleted.length) return base;
+
+  const events = new Map(base?.events.map((event) => [event.id, event]));
+  const versions = { ...base?.versions, ...delta.versions };
+  for (const id of delta.deleted) {
+    events.delete(id);
+    delete versions[id];
+  }
+  for (const row of delta.changed) events.set(row.id, mapEvent(row));
+  return {
+    events: [...events.values()].sort((a, b) => {
+      const byTime = Date.parse(b.occurredAt) - Date.parse(a.occurredAt);
+      if (byTime) return byTime;
+      return fractionalSeconds(b.occurredAt).localeCompare(fractionalSeconds(a.occurredAt)) ||
+        b.id.localeCompare(a.id);
+    }),
+    versions,
+  };
 }
 
 export async function createSupabaseEvent(
