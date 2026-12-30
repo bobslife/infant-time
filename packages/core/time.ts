@@ -95,22 +95,19 @@ export function formatDurationMinutes(minutes: number): string {
 }
 
 export function formatAge(birthDate: string, now = new Date()): string {
-  const birth = new Date(`${birthDate}T00:00:00`);
-  const diffDays = Math.max(
-    0,
-    Math.floor((startOfToday(now).getTime() - birth.getTime()) / 86400000),
-  );
+  // Compare local calendar dates on a UTC scale so DST cannot change the day count.
+  const birth = new Date(`${birthDate}T00:00:00Z`);
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const day = now.getDate();
+  const today = Date.UTC(year, month, day);
+  if (!Number.isFinite(birth.getTime()) || !Number.isFinite(today)) return "생후 -";
 
-  if (diffDays < 31) {
-    return `생후 ${diffDays + 1}일`;
-  }
+  const dayNumber = Math.max(0, (today - birth.getTime()) / 86400000) + 1;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const anniversary = Math.min(birth.getUTCDate(), lastDay);
+  const monthDiff = (year - birth.getUTCFullYear()) * 12 + month - birth.getUTCMonth();
+  const months = Math.max(0, day < anniversary ? monthDiff - 1 : monthDiff);
 
-  const months = Math.floor(diffDays / 30);
-  const days = diffDays % 30;
-
-  if (days === 0) {
-    return `생후 ${months}개월`;
-  }
-
-  return `생후 ${months}개월 ${days}일`;
+  return `생후 ${months}개월 · ${dayNumber}일째`;
 }
